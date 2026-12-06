@@ -13,7 +13,14 @@ let shards = [];
 let winner = null;
 let timeLeft = 0;
 let heldActions = [];
+const joystick = document.getElementById("joystick");
+const joystickHandle = document.getElementById("joystick-handle");
 
+let joystickActive = false;
+let joystickCenterX = 0;
+let joystickCenterY = 0;
+let joystickX = 0;
+let joystickY = 0;
 
 function connect() {
   socket = new WebSocket(SERVER_URL);
@@ -86,9 +93,62 @@ function updateHud() {
   hud.textContent = `Time: ${seconds}s | Events: ${eventNames || "None"}`;
 }
 
+function startJoystick(event) {
+  joystickActive = true;
+
+  const rect = joystick.getBoundingClientRect();
+
+  joystickCenterX = rect.left + rect.width / 2;
+  joystickCenterY = rect.top + rect.height / 2;
+
+  joystick.setPointerCapture(event.pointerId);
+  updateJoystick(event);
+}
+
+function updateJoystick(event) {
+  if (!joystickActive) return;
+
+  const maxDistance = 45;
+  const deadZone = 8;
+
+  let deltaX = event.clientX - joystickCenterX;
+  let deltaY = event.clientY - joystickCenterY;
+
+  const distance = Math.sqrt(deltaX * deltaX + deltaY * deltaY);
+
+  if (distance < deadZone) {
+    joystickX = 0;
+    joystickY = 0;
+  } else {
+    const limitedDistance = Math.min(distance, maxDistance);
+
+    joystickX = deltaX / distance;
+    joystickY = deltaY / distance;
+
+    deltaX = (deltaX / distance) * limitedDistance;
+    deltaY = (deltaY / distance) * limitedDistance;
+  }
+
+  joystickHandle.style.left = `${45 + deltaX}px`;
+  joystickHandle.style.top = `${45 + deltaY}px`;
+}
+
+function stopJoystick() {
+  joystickActive = false;
+  joystickX = 0;
+  joystickY = 0;
+
+  joystickHandle.style.left = "45px";
+  joystickHandle.style.top = "45px";
+}
 
 function setupControls() {
-  const buttons = document.querySelectorAll("button");
+  joystick.addEventListener("pointerdown", startJoystick);
+  joystick.addEventListener("pointermove", updateJoystick);
+  joystick.addEventListener("pointerup", stopJoystick);
+  joystick.addEventListener("pointercancel", stopJoystick); 
+
+ const buttons = document.querySelectorAll("button");
 
   for (const button of buttons) {
     const action = button.dataset.action;
@@ -122,11 +182,18 @@ function setupControls() {
 function sendInput() {
   if (!socket || socket.readyState !== WebSocket.OPEN) return;
 
-  if (heldActions.length > 0) {
+  const actions = [...heldActions];
+
+  if (joystickY < -0.3) actions.push("move_up");
+  if (joystickY > 0.3) actions.push("move_down");
+  if (joystickX < -0.3) actions.push("move_left");
+  if (joystickX > 0.3) actions.push("move_right");
+
+  if (actions.length > 0) {
     socket.send(JSON.stringify({
       type: "input",
       room_id: ROOM_ID,
-      actions: heldActions
+      actions: actions
     }));
   }
 }
