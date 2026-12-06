@@ -9,6 +9,8 @@ let socket;
 let players = {};
 let activeEvents = [];
 let currentVote = null;
+let shards = [];
+let winner = null;
 let timeLeft = 0;
 let heldActions = [];
 
@@ -37,6 +39,8 @@ function connect() {
 
       activeEvents = message.active_events;
       currentVote = message.current_vote;
+         shards = message.shards;
+         winner = message.winner;
       timeLeft = message.time_left_ms;
 
       updateHud();
@@ -49,6 +53,29 @@ function connect() {
   };
 }
 
+
+function showWinner() {
+  if (!winner) return;
+
+  context.fillStyle = "rgba(0, 0, 0, 0.75)";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+
+  context.fillStyle = "white";
+  context.font = "bold 42px sans-serif";
+  context.textAlign = "center";
+  context.fillText(
+    `${winner} wins!`,
+    canvas.width / 2,
+    canvas.height / 2 - 20
+  );
+
+  context.font = "24px sans-serif";
+  context.fillText(
+    "Refresh the page to play again",
+    canvas.width / 2,
+    canvas.height / 2 + 30
+  );
+}
 
 function updateHud() {
   const seconds = Math.ceil(timeLeft / 1000);
@@ -112,6 +139,15 @@ function draw() {
   context.fillStyle = "#181828";
   context.fillRect(0, 0, canvas.width, canvas.height);
 
+for (const shard of shards) {
+  if (shard.collected) continue;
+
+  context.fillStyle = "#facc15";
+  context.beginPath();
+  context.arc(shard.x + 16, shard.y + 16, 10, 0, Math.PI * 2);
+  context.fill();
+}
+
   for (const playerId in players) {
     const player = players[playerId];
 
@@ -121,6 +157,8 @@ function draw() {
     context.fillStyle = "white";
     context.fillText(player.id, player.x, player.y - 8);
   }
+
+showWinner();
 
   requestAnimationFrame(draw);
 }

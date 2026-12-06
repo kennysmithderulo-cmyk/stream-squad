@@ -13,11 +13,11 @@ export class Match {
     this.currentVote = null;
     this.shards = [];
 
-for (let i = 0; i < 5; i += 1) {
+for (let i = 0; i < 8; i += 1) {
   this.shards.push({
     id: `shard_${i}`,
-    x: 150 + i * 180,
-    y: 200,
+    x: 100 + Math.random() * 1040,
+    y: 100 + Math.random() * 480,
     collected: false
   });
 }
@@ -63,6 +63,7 @@ for (let i = 0; i < 5; i += 1) {
     }
 
        this.updateVote();
+       this.checkShardCollisions();
 
   if (Date.now() - this.startedAt >= MATCH_DURATION_MS) {
     this.phase = "ended";
@@ -173,6 +174,44 @@ for (let i = 0; i < 5; i += 1) {
     }
   }
 
+
+
+  checkShardCollisions() {
+    for (const player of this.players.values()) {
+      for (const shard of this.shards) {
+        if (shard.collected) continue;
+
+        const distanceX = Math.abs(player.x - shard.x);
+        const distanceY = Math.abs(player.y - shard.y);
+
+        if (distanceX < 24 && distanceY < 24) {
+          shard.collected = true;
+          player.score += 1;
+
+          if (player.score >= 5) {
+            this.phase = "ended";
+          }
+        }
+      }
+    }
+  }
+
+  getWinner() {
+    let winner = null;
+    let highestScore = -1;
+
+    for (const player of this.players.values()) {
+      if (player.score > highestScore) {
+        highestScore = player.score;
+        winner = player.id;
+      }
+    }
+
+    return winner;
+  }
+
+
+
   getPlayerSummaries() {
     return [...this.players.values()].map((player) => ({
       id: player.id,
@@ -193,7 +232,9 @@ for (let i = 0; i < 5; i += 1) {
       ),
       players: this.getPlayerSummaries(),
       active_events: this.activeEvents,
-      current_vote: this.currentVote
+      current_vote: this.currentVote,
+shards: this.shards,
+winner: this.phase === "ended" ? this.getWinner() : null
     };
   }
 }
