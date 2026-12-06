@@ -1,0 +1,58 @@
+export const VOTE_EVENTS = [
+  {
+    id: "speed_boost",
+    label: "Speed Boost",
+    duration_ms: 10000
+  },
+  {
+    id: "reverse_controls",
+    label: "Reverse Controls",
+    duration_ms: 8000
+  },
+  {
+    id: "moving_walls",
+    label: "Moving Walls",
+    duration_ms: 12000
+  },
+  {
+    id: "extra_shards",
+    label: "Extra Shards",
+    duration_ms: 0
+  }
+];
+
+export function createVote() {
+  const shuffled = [...VOTE_EVENTS].sort(() => Math.random() - 0.5);
+  const options = shuffled.slice(0, 2);
+
+  return {
+    vote_id: `vote_${Date.now()}`,
+    options,
+    tally: {
+      [options[0].id]: 0,
+      [options[1].id]: 0
+    },
+    ends_at: Date.now() + 15000,
+    resolved: false
+  };
+}
+
+export function addVote(vote, optionId) {
+  if (!vote || vote.resolved) return;
+
+  if (!(optionId in vote.tally)) return;
+
+  vote.tally[optionId] += 1;
+}
+
+export function resolveVote(vote) {
+  if (!vote || vote.resolved) return null;
+
+  const entries = Object.entries(vote.tally);
+
+  entries.sort((a, b) => b[1] - a[1]);
+
+  vote.resolved = true;
+
+  return entries[0][0];
+}

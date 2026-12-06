@@ -1,3 +1,4 @@
+import { createVote, resolveVote } from "./votes.js";
 const TICK_RATE = 20;
 const MATCH_DURATION_MS = 180000;
 const WINNING_SCORE = 10;
@@ -10,6 +11,16 @@ export class Match {
     this.phase = "playing";
     this.activeEvents = [];
     this.currentVote = null;
+    this.shards = [];
+
+for (let i = 0; i < 5; i += 1) {
+  this.shards.push({
+    id: `shard_${i}`,
+    x: 150 + i * 180,
+    y: 200,
+    collected: false
+  });
+}
   }
 
   addPlayer(socket) {
@@ -51,10 +62,12 @@ export class Match {
       this.applyEvents(player);
     }
 
-    if (Date.now() - this.startedAt >= MATCH_DURATION_MS) {
-      this.phase = "ended";
-    }
+       this.updateVote();
+
+  if (Date.now() - this.startedAt >= MATCH_DURATION_MS) {
+    this.phase = "ended";
   }
+   }
 
   applyInput(player) {
     const actions = player.queuedActions;
@@ -63,7 +76,7 @@ export class Match {
     let directionX = 0;
     let directionY = 0;
 
-    for (const action of actions) {
+     for (const action of actions) {
       if (action === "move_left") directionX -= 1;
       if (action === "move_right") directionX += 1;
       if (action === "move_up") directionY -= 1;
@@ -100,6 +113,63 @@ export class Match {
       if (event.id === "reverse_controls") {
         player.controlsReversed = true;
       }
+    }
+  }
+
+  updateVote() {
+    if (!this.currentVote) {
+      return;
+    }
+
+    if (Date.now() >= this.currentVote.ends_at) {
+      const winningEventId = resolveVote(this.currentVote);
+
+      if (winningEventId) {
+        this.applyViewerEvent(winningEventId);
+      }
+
+      this.currentVote = null;
+    }
+  }
+
+  applyViewerEvent(eventId) {
+    const event = {
+      id: eventId,
+      started_at: Date.now(),
+      ends_at: Date.now() + 10000
+    };
+
+    if (eventId === "speed_boost") {
+      event.ends_at = Date.now() + 10000;
+    }
+
+    if (eventId === "reverse_controls") {
+      event.ends_at = Date.now() + 8000;
+    }
+
+    if (eventId === "moving_walls") {
+      event.ends_at = Date.now() + 12000;
+    }
+
+    if (eventId === "extra_shards") {
+      event.ends_at = Date.now();
+    }
+
+    this.activeEvents.push(event);
+
+    if (eventId === "extra_shards") {
+      this.spawnExtraShards();
+    }
+  }
+
+  spawnExtraShards() {
+    for (let i = 0; i < 3; i += 1) {
+      this.shards.push({
+        id: `shard_${Date.now()}_${i}`,
+        x: 100 + Math.random() * 1040,
+        y: 100 + Math.random() * 480,
+        collected: false
+      });
     }
   }
 

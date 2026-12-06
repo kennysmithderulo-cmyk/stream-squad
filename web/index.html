@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Stream Squad</title>
+  <style>
+    body {
+      margin: 0;
+      background: #101018;
+      color: white;
+      font-family: sans-serif;
+      overflow: hidden;
+      touch-action: none;
+    }
+
+    #game {
+      display: block;
+      width: 100vw;
+      height: 70vh;
+      background: #181828;
+    }
+
+    #hud {
+      padding: 10px;
+      font-size: 18px;
+    }
+
+    #controls {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      padding: 15px;
+    }
+
+    button {
+      padding: 22px;
+      font-size: 24px;
+      border: none;
+      border-radius: 12px;
+      background: #2b2b45;
+      color: white;
+    }
+
+    button:active {
+      background: #4b4bff;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div id="hud">Connecting...</div>
+
+  <div id="controls">
+    <button data-action="move_left">◀</button>
+    <button data-action="move_up">▲</button>
+    <button data-action="move_right">▶</button>
+    <button data-action="move_down">▼</button>
+  </div>
+
+  <script src="client.js"></script>
+</body>
+</html>

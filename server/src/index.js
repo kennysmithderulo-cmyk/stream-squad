@@ -1,5 +1,6 @@
 import { WebSocketServer } from "ws";
 import { createRoom } from "./room.js";
+import { createVote } from "./votes.js";
 
 const PORT = process.env.PORT || 8080;
 const wss = new WebSocketServer({ port: PORT });
@@ -37,5 +38,14 @@ setInterval(() => {
     room.broadcast(room.match.getState());
   }
 }, 50);
+
+setInterval(() => {
+  for (const room of rooms.values()) {
+    if (!room.match.currentVote && room.match.phase === "playing") {
+      room.match.currentVote = createVote();
+      room.broadcast(room.match.getState());
+    }
+  }
+}, 30000);
 
 console.log(`Stream Squad server listening on ws://localhost:${PORT}`);
