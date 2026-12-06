@@ -1,0 +1,44 @@
+import { Match } from "./match.js";
+
+export function createRoom(roomId) {
+  const clients = new Set();
+  const match = new Match();
+
+  return {
+    id: roomId,
+    clients,
+    match,
+
+    broadcast(message) {
+      const payload = JSON.stringify(message);
+
+      for (const client of clients) {
+        if (client.readyState === 1) {
+          client.send(payload);
+        }
+      }
+    },
+
+    handleMessage(socket, message) {
+      if (message.type === "join") {
+        clients.add(socket);
+        match.addPlayer(socket);
+
+        this.broadcast({
+          type: "room_state",
+          room_id: this.id,
+          players: match.getPlayerSummaries()
+        });
+      }
+
+      if (message.type === "input") {
+        match.queueInput(socket, message.actions);
+      }
+    },
+
+    removeClient(socket) {
+      clients.delete(socket);
+      match.removePlayer(socket);
+    }
+  };
+}
