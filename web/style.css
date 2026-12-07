@@ -27,3 +27,36 @@
   background: #60a5fa;
   border: 2px solid white;
 }
+#vote-panel {
+  position: fixed;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(0, 0, 0, 0.8);
+  padding: 10px;
+  border-radius: 8px;
+  z-index: 100;
+  text-align: center;
+}
+
+.vote-timer {
+  color: white;
+  font-size: 14px;
+  margin-bottom: 8px;
+}
+
+.vote-button {
+  display: block;
+  width: 100%;
+  margin: 4px 0;
+  padding: 8px;
+  background: #4a90d9;
+  color: white;
+  border: none;
+  border-radius: 4px;
+  font-size: 14px;
+}
+
+.vote-button:active {
+  background: #357abd;
+}

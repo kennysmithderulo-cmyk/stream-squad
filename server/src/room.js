@@ -1,4 +1,5 @@
 import { Match } from "./match.js";
+import { addVote } from "./votes.js";
 
 export function createRoom(roomId) {
   const clients = new Set();
@@ -33,6 +34,13 @@ export function createRoom(roomId) {
 
       if (message.type === "input") {
         match.queueInput(socket, message.actions);
+      }
+
+      if (message.type === "cast_vote") {
+        if (match.currentVote && !match.currentVote.resolved) {
+          addVote(match.currentVote, message.option_id);
+          this.broadcast(match.getState());
+        }
       }
     },
 

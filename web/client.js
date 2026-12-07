@@ -91,6 +91,53 @@ function updateHud() {
     .join(", ");
 
   hud.textContent = `Time: ${seconds}s | Events: ${eventNames || "None"}`;
+
+  updateVotePanel();
+}
+
+function updateVotePanel() {
+  let panel = document.getElementById("vote-panel");
+
+  if (!panel) {
+    panel = document.createElement("div");
+    panel.id = "vote-panel";
+    document.body.appendChild(panel);
+  }
+
+  if (!currentVote || currentVote.resolved) {
+    panel.style.display = "none";
+    return;
+  }
+
+  panel.style.display = "block";
+
+  const secondsLeft = Math.ceil(
+    (currentVote.ends_at - Date.now()) / 1000
+  );
+
+  let html = `<div class="vote-timer">Vote ends in ${secondsLeft}s</div>`;
+
+  for (const option of currentVote.options) {
+    const count = currentVote.tally[option.id] || 0;
+
+    html += `
+      <button class="vote-button" data-option="${option.id}">
+        ${option.label} (${count})
+      </button>
+    `;
+  }
+
+  panel.innerHTML = html;
+
+  for (const button of panel.querySelectorAll(".vote-button")) {
+    button.onclick = () => {
+      socket.send(JSON.stringify({
+        type: "cast_vote",
+         room_id: ROOM_ID,
+        option_id: button.dataset.option
+      }));
+    };
+  }
 }
 
 function startJoystick(event) {
