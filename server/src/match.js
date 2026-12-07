@@ -146,7 +146,12 @@ export class Match {
     }
   }
 
-  updateVote() {
+     updateVote() {
+    const now = Date.now();
+    this.activeEvents = this.activeEvents.filter(
+      (event) => event.ends_at > now
+    );
+
     if (!this.currentVote) {
       return;
     }
@@ -162,7 +167,15 @@ export class Match {
     }
   }
 
-  applyViewerEvent(eventId) {
+    applyViewerEvent(eventId) {
+    const alreadyActive = this.activeEvents.some(
+      (event) => event.id === eventId
+    );
+
+    if (alreadyActive) {
+      return;
+    }
+
     const event = {
       id: eventId,
       started_at: Date.now(),
