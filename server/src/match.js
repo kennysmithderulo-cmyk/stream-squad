@@ -4,23 +4,42 @@ const MATCH_DURATION_MS = 180000;
 const WINNING_SCORE = 10;
 
 export class Match {
-  constructor() {
+     constructor() {
     this.players = new Map();
+    this.resetMatch();
+  }
+
+  resetMatch() {
     this.tick = 0;
     this.startedAt = Date.now();
+    this.endedAt = null;
     this.phase = "playing";
     this.activeEvents = [];
     this.currentVote = null;
     this.shards = [];
 
-for (let i = 0; i < 8; i += 1) {
-  this.shards.push({
-    id: `shard_${i}`,
-    x: 100 + Math.random() * 1040,
-    y: 100 + Math.random() * 480,
-    collected: false
-  });
-}
+    for (let i = 0; i < 8; i += 1) {
+      this.shards.push({
+        id: `shard_${i}`,
+        x: 100 + Math.random() * 1040,
+        y: 100 + Math.random() * 480,
+        collected: false
+      });
+    }
+
+    let index = 0;
+
+    for (const player of this.players.values()) {
+      player.x = 120 + index * 100;
+      player.y = 320;
+      player.vx = 0;
+      player.vy = 0;
+      player.score = 0;
+      player.speedMultiplier = 1;
+      player.controlsReversed = false;
+      player.queuedActions = [];
+      index += 1;
+    }
   }
 
   addPlayer(socket) {
@@ -51,7 +70,17 @@ for (let i = 0; i < 8; i += 1) {
     player.queuedActions.push(...(actions || []));
   }
 
-  update() {
+    update() {
+    if (this.phase === "ended") {
+      if (this.endedAt === null) this.endedAt = Date.now();
+
+      if (Date.now() - this.endedAt >= 5000) {
+        this.resetMatch();
+      }
+
+      return;
+    }
+
     if (this.phase !== "playing") return;
 
     this.tick += 1;
@@ -188,7 +217,7 @@ for (let i = 0; i < 8; i += 1) {
           shard.collected = true;
           player.score += 1;
 
-          if (player.score >= 5) {
+          if (player.score >= WINNING_SCORE) {
             this.phase = "ended";
           }
         }
