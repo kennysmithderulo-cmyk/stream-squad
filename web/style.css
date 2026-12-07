@@ -60,3 +60,18 @@
 .vote-button:active {
   background: #357abd;
 }
+#hud {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  padding: 10px;
+  font-size: 16px;
+  background: rgba(0, 0, 0, 0.6);
+  z-index: 90;
+  text-align: center;
+}
+
+#vote-panel {
+  top: 45px;
+}
