@@ -9,10 +9,13 @@ let socket;
 let players = {};
 let activeEvents = [];
 let currentVote = null;
+let lastVoteOptions = [];
+let voteTimer = null;
 let shards = [];
 let winner = null;
 let timeLeft = 0;
 let heldActions = [];
+
 const joystick = document.getElementById("joystick");
 const joystickHandle = document.getElementById("joystick-handle");
 
@@ -45,12 +48,25 @@ function connect() {
       }
 
       activeEvents = message.active_events;
-      currentVote = message.current_vote;
-         shards = message.shards;
-         winner = message.winner;
+
+      if (message.current_vote) {
+        currentVote = message.current_vote;
+        lastVoteOptions = currentVote.options;
+
+        if (!voteTimer) {
+          voteTimer = setInterval(updateVotePanel, 1000);
+        }
+      }
+
+      shards = message.shards;
+      winner = message.winner;
       timeLeft = message.time_left_ms;
 
       updateHud();
+    }
+
+    if (message.type === "vote_result") {
+      showVoteWinner(message.winner);
     }
   };
 
@@ -59,7 +75,6 @@ function connect() {
     setTimeout(connect, 2000);
   };
 }
-
 
 function showWinner() {
   if (!winner) return;
@@ -105,14 +120,20 @@ function updateVotePanel() {
   }
 
   if (!currentVote || currentVote.resolved) {
+    if (voteTimer) {
+      clearInterval(voteTimer);
+      voteTimer = null;
+    }
+
     panel.style.display = "none";
     return;
   }
 
   panel.style.display = "block";
 
-  const secondsLeft = Math.ceil(
-    (currentVote.ends_at - Date.now()) / 1000
+  const secondsLeft = Math.max(
+    0,
+    Math.ceil((currentVote.ends_at - Date.now()) / 1000)
   );
 
   let html = `<div class="vote-timer">Vote ends in ${secondsLeft}s</div>`;
@@ -133,11 +154,40 @@ function updateVotePanel() {
     button.onclick = () => {
       socket.send(JSON.stringify({
         type: "cast_vote",
-         room_id: ROOM_ID,
+        room_id: ROOM_ID,
         option_id: button.dataset.option
       }));
     };
   }
+}
+
+function showVoteWinner(winnerId) {
+  const panel = document.getElementById("vote-panel");
+
+  if (!panel) return;
+
+  const winnerOption = lastVoteOptions.find(
+    (option) => option.id === winnerId
+  );
+
+  if (!winnerOption) return;
+
+  for (const button of panel.querySelectorAll(".vote-button")) {
+    if (button.dataset.option === winnerId) {
+      button.classList.add("vote-winner");
+    }
+  }
+
+  const timer = panel.querySelector(".vote-timer");
+
+  if (timer) {
+    timer.textContent = `Winner: ${winnerOption.label}`;
+  }
+
+  setTimeout(() => {
+    currentVote = null;
+    updateVotePanel();
+  }, 3000);
 }
 
 function startJoystick(event) {
@@ -193,9 +243,9 @@ function setupControls() {
   joystick.addEventListener("pointerdown", startJoystick);
   joystick.addEventListener("pointermove", updateJoystick);
   joystick.addEventListener("pointerup", stopJoystick);
-  joystick.addEventListener("pointercancel", stopJoystick); 
+  joystick.addEventListener("pointercancel", stopJoystick);
 
- const buttons = document.querySelectorAll("button");
+  const buttons = document.querySelectorAll("button");
 
   for (const button of buttons) {
     const action = button.dataset.action;
@@ -225,7 +275,6 @@ function setupControls() {
   }
 }
 
-
 function sendInput() {
   if (!socket || socket.readyState !== WebSocket.OPEN) return;
 
@@ -245,7 +294,6 @@ function sendInput() {
   }
 }
 
-
 function draw() {
   canvas.width = window.innerWidth;
   canvas.height = window.innerHeight * 0.7;
@@ -253,14 +301,14 @@ function draw() {
   context.fillStyle = "#181828";
   context.fillRect(0, 0, canvas.width, canvas.height);
 
-for (const shard of shards) {
-  if (shard.collected) continue;
+  for (const shard of shards) {
+    if (shard.collected) continue;
 
-  context.fillStyle = "#facc15";
-  context.beginPath();
-  context.arc(shard.x + 16, shard.y + 16, 10, 0, Math.PI * 2);
-  context.fill();
-}
+    context.fillStyle = "#facc15";
+    context.beginPath();
+    context.arc(shard.x + 16, shard.y + 16, 10, 0, Math.PI * 2);
+    context.fill();
+  }
 
   for (const playerId in players) {
     const player = players[playerId];
@@ -272,17 +320,15 @@ for (const shard of shards) {
     context.fillText(player.id, player.x, player.y - 8);
   }
 
-showWinner();
+  showWinner();
 
   requestAnimationFrame(draw);
 }
-
 
 function gameLoop() {
   sendInput();
   requestAnimationFrame(gameLoop);
 }
-
 
 setupControls();
 connect();

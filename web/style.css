@@ -27,9 +27,10 @@
   background: #60a5fa;
   border: 2px solid white;
 }
+
 #vote-panel {
   position: fixed;
-  top: 10px;
+  top: 45px;
   left: 50%;
   transform: translateX(-50%);
   background: rgba(0, 0, 0, 0.8);
@@ -60,6 +61,13 @@
 .vote-button:active {
   background: #357abd;
 }
+
+.vote-winner {
+  background: #2ecc71;
+  color: #fff;
+  border-color: #27ae60;
+}
+
 #hud {
   position: fixed;
   top: 0;
@@ -70,8 +78,4 @@
   background: rgba(0, 0, 0, 0.6);
   z-index: 90;
   text-align: center;
-}
-
-#vote-panel {
-  top: 45px;
 }

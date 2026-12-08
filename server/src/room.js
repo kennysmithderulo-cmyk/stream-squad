@@ -5,7 +5,7 @@ export function createRoom(roomId) {
   const clients = new Set();
   const match = new Match();
 
-  return {
+  const room = {
     id: roomId,
     clients,
     match,
@@ -49,4 +49,13 @@ export function createRoom(roomId) {
       match.removePlayer(socket);
     }
   };
+
+  room.match.onVoteResult = (winnerId) => {
+    room.broadcast({
+      type: "vote_result",
+      winner: winnerId
+    });
+  };
+
+  return room;
 }

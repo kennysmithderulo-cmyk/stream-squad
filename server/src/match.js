@@ -1,11 +1,13 @@
 import { createVote, resolveVote } from "./votes.js";
+
 const TICK_RATE = 20;
 const MATCH_DURATION_MS = 180000;
 const WINNING_SCORE = 10;
 
 export class Match {
-     constructor() {
+  constructor() {
     this.players = new Map();
+    this.onVoteResult = null;
     this.resetMatch();
   }
 
@@ -70,7 +72,7 @@ export class Match {
     player.queuedActions.push(...(actions || []));
   }
 
-    update() {
+  update() {
     if (this.phase === "ended") {
       if (this.endedAt === null) this.endedAt = Date.now();
 
@@ -91,13 +93,13 @@ export class Match {
       this.applyEvents(player);
     }
 
-       this.updateVote();
-       this.checkShardCollisions();
+    this.updateVote();
+    this.checkShardCollisions();
 
-  if (Date.now() - this.startedAt >= MATCH_DURATION_MS) {
-    this.phase = "ended";
+    if (Date.now() - this.startedAt >= MATCH_DURATION_MS) {
+      this.phase = "ended";
+    }
   }
-   }
 
   applyInput(player) {
     const actions = player.queuedActions;
@@ -106,7 +108,7 @@ export class Match {
     let directionX = 0;
     let directionY = 0;
 
-     for (const action of actions) {
+    for (const action of actions) {
       if (action === "move_left") directionX -= 1;
       if (action === "move_right") directionX += 1;
       if (action === "move_up") directionY -= 1;
@@ -146,8 +148,9 @@ export class Match {
     }
   }
 
-     updateVote() {
+  updateVote() {
     const now = Date.now();
+
     this.activeEvents = this.activeEvents.filter(
       (event) => event.ends_at > now
     );
@@ -163,11 +166,15 @@ export class Match {
         this.applyViewerEvent(winningEventId);
       }
 
+      if (this.onVoteResult) {
+        this.onVoteResult(winningEventId);
+      }
+
       this.currentVote = null;
     }
   }
 
-    applyViewerEvent(eventId) {
+  applyViewerEvent(eventId) {
     const alreadyActive = this.activeEvents.some(
       (event) => event.id === eventId
     );
@@ -216,8 +223,6 @@ export class Match {
     }
   }
 
-
-
   checkShardCollisions() {
     for (const player of this.players.values()) {
       for (const shard of this.shards) {
@@ -252,8 +257,6 @@ export class Match {
     return winner;
   }
 
-
-
   getPlayerSummaries() {
     return [...this.players.values()].map((player) => ({
       id: player.id,
@@ -275,8 +278,8 @@ export class Match {
       players: this.getPlayerSummaries(),
       active_events: this.activeEvents,
       current_vote: this.currentVote,
-shards: this.shards,
-winner: this.phase === "ended" ? this.getWinner() : null
+      shards: this.shards,
+      winner: this.phase === "ended" ? this.getWinner() : null
     };
   }
 }
