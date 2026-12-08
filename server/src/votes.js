@@ -25,7 +25,7 @@ export function createVote() {
   const shuffled = [...VOTE_EVENTS].sort(() => Math.random() - 0.5);
   const options = shuffled.slice(0, 2);
 
-  return {
+  const vote = {
     vote_id: `vote_${Date.now()}`,
     options,
     tally: {
@@ -35,6 +35,14 @@ export function createVote() {
     ends_at: Date.now() + 15000,
     resolved: false
   };
+
+  // Non-enumerable so it is not sent to clients in the JSON state
+  Object.defineProperty(vote, "voters", {
+    value: new Set(),
+    enumerable: false
+  });
+
+  return vote;
 }
 
 export function addVote(vote, optionId) {
