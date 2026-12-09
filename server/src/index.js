@@ -4,6 +4,9 @@ import { createRoom } from "./room.js";
 import { createVote, addVote } from "./votes.js";
 
 const PORT = process.env.PORT || 8080;
+const FIRST_VOTE_DELAY_MS = 10000;
+const VOTE_COOLDOWN_MS = 20000;
+
 const wss = new WebSocketServer({ port: PORT });
 const rooms = new Map();
 
@@ -39,13 +42,37 @@ setInterval(() => {
 }, 50);
 
 setInterval(() => {
+  const now = Date.now();
+
   for (const room of rooms.values()) {
-    if (!room.match.currentVote && room.match.phase === "playing") {
-      room.match.currentVote = createVote();
-      room.broadcast(room.match.getState());
+    const match = room.match;
+
+    if (match.phase !== "playing") {
+      room.nextVoteAt = now + FIRST_VOTE_DELAY_MS;
+      room.sawVote = false;
+      continue;
+    }
+
+    if (match.currentVote) {
+      room.sawVote = true;
+      continue;
+    }
+
+    if (room.sawVote) {
+      room.sawVote = false;
+      room.nextVoteAt = now + VOTE_COOLDOWN_MS;
+    }
+
+    if (room.nextVoteAt === undefined) {
+      room.nextVoteAt = now + FIRST_VOTE_DELAY_MS;
+    }
+
+    if (now >= room.nextVoteAt) {
+      match.currentVote = createVote();
+      room.broadcast(match.getState());
     }
   }
-}, 30000);
+}, 1000);
 
 console.log(`Stream Squad server listening on ws://localhost:${PORT}`);
 

@@ -12,6 +12,7 @@ export class Match {
   constructor() {
     this.players = new Map();
     this.onVoteResult = null;
+    this.wins = {};
     this.resetMatch();
   }
 
@@ -83,6 +84,18 @@ export class Match {
     player.queuedActions.push(...(actions || []));
   }
 
+  endMatch() {
+    if (this.phase === "ended") return;
+
+    this.phase = "ended";
+
+    const winnerId = this.getWinner();
+
+    if (winnerId) {
+      this.wins[winnerId] = (this.wins[winnerId] || 0) + 1;
+    }
+  }
+
   update() {
     if (this.phase === "ended") {
       if (this.endedAt === null) this.endedAt = Date.now();
@@ -108,8 +121,11 @@ export class Match {
     this.checkWallCollisions();
     this.checkShardCollisions();
 
-    if (Date.now() - this.startedAt >= MATCH_DURATION_MS) {
-      this.phase = "ended";
+    if (
+      this.phase === "playing" &&
+      Date.now() - this.startedAt >= MATCH_DURATION_MS
+    ) {
+      this.endMatch();
     }
   }
 
@@ -307,7 +323,7 @@ export class Match {
           player.score += 1;
 
           if (player.score >= WINNING_SCORE) {
-            this.phase = "ended";
+            this.endMatch();
           }
         }
       }
@@ -326,6 +342,12 @@ export class Match {
     }
 
     return winner;
+  }
+
+  getLeaderboard() {
+    return Object.entries(this.wins)
+      .map(([id, wins]) => ({ id, wins }))
+      .sort((a, b) => b.wins - a.wins);
   }
 
   getPlayerSummaries() {
@@ -352,6 +374,7 @@ export class Match {
       current_vote: this.currentVote,
       shards: this.shards,
       walls: this.getWalls(),
+      leaderboard: this.getLeaderboard(),
       winner: this.phase === "ended" ? this.getWinner() : null
     };
   }

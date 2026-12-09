@@ -1,5 +1,7 @@
 const SERVER_URL = "ws://localhost:8080";
 const ROOM_ID = "room_001";
+const WORLD_WIDTH = 1280;
+const WORLD_HEIGHT = 720;
 
 const canvas = document.getElementById("game");
 const context = canvas.getContext("2d");
@@ -14,9 +16,12 @@ let lastVoteOptions = [];
 let voteTimer = null;
 let shards = [];
 let walls = [];
+let leaderboard = [];
 let winner = null;
 let timeLeft = 0;
 let heldActions = [];
+let previousTotalScore = null;
+let audioContext = null;
 
 const joystick = document.getElementById("joystick");
 const joystickHandle = document.getElementById("joystick-handle");
@@ -26,6 +31,75 @@ let joystickCenterX = 0;
 let joystickCenterY = 0;
 let joystickX = 0;
 let joystickY = 0;
+
+function unlockAudio() {
+  if (!audioContext) {
+    const AudioClass = window.AudioContext || window.webkitAudioContext;
+
+    if (AudioClass) {
+      audioContext = new AudioClass();
+    }
+  }
+
+  if (audioContext && audioContext.state === "suspended") {
+    audioContext.resume();
+  }
+}
+
+function playTone(frequency, duration, type, volume, delay) {
+  if (!audioContext) return;
+
+  const startTime = audioContext.currentTime + (delay || 0);
+  const oscillator = audioContext.createOscillator();
+  const gain = audioContext.createGain();
+
+  oscillator.type = type || "sine";
+  oscillator.frequency.value = frequency;
+
+  gain.gain.setValueAtTime(volume || 0.08, startTime);
+  gain.gain.exponentialRampToValueAtTime(0.001, startTime + duration);
+
+  oscillator.connect(gain);
+  gain.connect(audioContext.destination);
+
+  oscillator.start(startTime);
+  oscillator.stop(startTime + duration);
+}
+
+function soundCollect() {
+  playTone(880, 0.12, "sine", 0.08, 0);
+  playTone(1320, 0.12, "sine", 0.06, 0.08);
+}
+
+function soundHit() {
+  playTone(160, 0.3, "sawtooth", 0.1, 0);
+}
+
+function soundEvent() {
+  playTone(440, 0.15, "square", 0.05, 0);
+  playTone(660, 0.2, "square", 0.05, 0.12);
+}
+
+function soundVoteResult() {
+  playTone(523, 0.15, "triangle", 0.1, 0);
+  playTone(659, 0.15, "triangle", 0.1, 0.15);
+  playTone(784, 0.25, "triangle", 0.1, 0.3);
+}
+
+function checkScoreSounds() {
+  let total = 0;
+
+  for (const id in players) {
+    total += players[id].score;
+  }
+
+  if (previousTotalScore !== null) {
+    if (total > previousTotalScore) soundCollect();
+    if (total < previousTotalScore) soundHit();
+  }
+
+  previousTotalScore = total;
+}
 
 function connect() {
   socket = new WebSocket(SERVER_URL);
@@ -49,6 +123,8 @@ function connect() {
         players[player.id] = player;
       }
 
+      checkScoreSounds();
+
       activeEvents = message.active_events;
       checkForNewEvents();
 
@@ -63,6 +139,7 @@ function connect() {
 
       shards = message.shards;
       walls = message.walls || [];
+      leaderboard = message.leaderboard || [];
       winner = message.winner;
       timeLeft = message.time_left_ms;
 
@@ -70,6 +147,7 @@ function connect() {
     }
 
     if (message.type === "vote_result") {
+      soundVoteResult();
       showVoteWinner(message.winner);
     }
   };
@@ -88,6 +166,7 @@ function checkForNewEvents() {
   );
 
   if (newEvents.length > 0) {
+    soundEvent();
     document.body.classList.add("event-active");
 
     setTimeout(() => {
@@ -105,34 +184,44 @@ function showWinner() {
   context.fillRect(0, 0, canvas.width, canvas.height);
 
   context.fillStyle = "white";
-  context.font = "bold 42px sans-serif";
   context.textAlign = "center";
-  context.fillText(
-    `${winner} wins!`,
-    canvas.width / 2,
-    canvas.height / 2 - 60
-  );
+
+  let y = canvas.height / 2 - 90;
+
+  context.font = "bold 42px sans-serif";
+  context.fillText(`${winner} wins!`, canvas.width / 2, y);
 
   context.font = "24px sans-serif";
+  y += 40;
 
-  const playerIds = Object.keys(players);
-  const scoreLines = playerIds.map(
-    (id) => `${id}: ${players[id].score}`
-  );
+  for (const id of Object.keys(players)) {
+    context.fillText(`${id}: ${players[id].score}`, canvas.width / 2, y);
+    y += 30;
+  }
 
-  scoreLines.forEach((line, index) => {
-    context.fillText(
-      line,
-      canvas.width / 2,
-      canvas.height / 2 - 10 + index * 30
-    );
-  });
+  if (leaderboard.length > 0) {
+    y += 15;
+    context.font = "bold 24px sans-serif";
+    context.fillText("Leaderboard (wins)", canvas.width / 2, y);
+
+    context.font = "22px sans-serif";
+    y += 30;
+
+    for (const entry of leaderboard.slice(0, 5)) {
+      context.fillText(
+        `${entry.id}: ${entry.wins}`,
+        canvas.width / 2,
+        y
+      );
+      y += 28;
+    }
+  }
 
   context.font = "20px sans-serif";
   context.fillText(
     "Next match starting soon...",
     canvas.width / 2,
-    canvas.height / 2 + 40 + scoreLines.length * 30
+    y + 20
   );
 }
 
@@ -189,6 +278,8 @@ function updateVotePanel() {
 
   for (const button of panel.querySelectorAll(".vote-button")) {
     button.onclick = () => {
+      unlockAudio();
+
       socket.send(JSON.stringify({
         type: "cast_vote",
         room_id: ROOM_ID,
@@ -228,6 +319,7 @@ function showVoteWinner(winnerId) {
 }
 
 function startJoystick(event) {
+  unlockAudio();
   joystickActive = true;
 
   const rect = joystick.getBoundingClientRect();
@@ -277,6 +369,9 @@ function stopJoystick() {
 }
 
 function setupControls() {
+  document.addEventListener("pointerdown", unlockAudio);
+  document.addEventListener("keydown", unlockAudio);
+
   joystick.addEventListener("pointerdown", startJoystick);
   joystick.addEventListener("pointermove", updateJoystick);
   joystick.addEventListener("pointerup", stopJoystick);
@@ -335,8 +430,22 @@ function draw() {
   canvas.width = window.innerWidth;
   canvas.height = window.innerHeight * 0.7;
 
-  context.fillStyle = "#181828";
+  context.fillStyle = "#0b0b14";
   context.fillRect(0, 0, canvas.width, canvas.height);
+
+  const scale = Math.min(
+    canvas.width / WORLD_WIDTH,
+    canvas.height / WORLD_HEIGHT
+  );
+  const offsetX = (canvas.width - WORLD_WIDTH * scale) / 2;
+  const offsetY = (canvas.height - WORLD_HEIGHT * scale) / 2;
+
+  context.save();
+  context.translate(offsetX, offsetY);
+  context.scale(scale, scale);
+
+  context.fillStyle = "#181828";
+  context.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
 
   for (const shard of shards) {
     if (shard.collected) continue;
@@ -352,6 +461,9 @@ function draw() {
     context.fillRect(wall.x, wall.y, wall.w, wall.h);
   }
 
+  context.font = "14px sans-serif";
+  context.textAlign = "left";
+
   for (const playerId in players) {
     const player = players[playerId];
 
@@ -366,6 +478,8 @@ function draw() {
     context.fillStyle = "white";
     context.fillText(player.id, player.x, player.y - 8);
   }
+
+  context.restore();
 
   showWinner();
 
