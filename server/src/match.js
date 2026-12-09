@@ -3,6 +3,10 @@ import { createVote, resolveVote } from "./votes.js";
 const TICK_RATE = 20;
 const MATCH_DURATION_MS = 180000;
 const WINNING_SCORE = 10;
+const PLAYER_SIZE = 32;
+const WALL_WIDTH = 28;
+const WALL_HEIGHT = 180;
+const HIT_COOLDOWN_MS = 1000;
 
 export class Match {
   constructor() {
@@ -39,6 +43,9 @@ export class Match {
       player.score = 0;
       player.speedMultiplier = 1;
       player.controlsReversed = false;
+      player.shielded = false;
+      player.hitUntil = 0;
+      player.spawnX = player.x;
       player.queuedActions = [];
       index += 1;
     }
@@ -46,16 +53,20 @@ export class Match {
 
   addPlayer(socket) {
     const playerId = `player_${this.players.size + 1}`;
+    const spawnX = 120 + this.players.size * 100;
 
     this.players.set(socket, {
       id: playerId,
-      x: 120 + this.players.size * 100,
+      x: spawnX,
       y: 320,
+      spawnX,
       vx: 0,
       vy: 0,
       score: 0,
       speedMultiplier: 1,
       controlsReversed: false,
+      shielded: false,
+      hitUntil: 0,
       queuedActions: []
     });
   }
@@ -94,6 +105,7 @@ export class Match {
     }
 
     this.updateVote();
+    this.checkWallCollisions();
     this.checkShardCollisions();
 
     if (Date.now() - this.startedAt >= MATCH_DURATION_MS) {
@@ -127,7 +139,7 @@ export class Match {
   }
 
   applyPhysics(player) {
-    const deltaTime = 1 / 20;
+    const deltaTime = 1 / TICK_RATE;
 
     player.x += player.vx * deltaTime;
     player.y += player.vy * deltaTime;
@@ -137,6 +149,10 @@ export class Match {
   }
 
   applyEvents(player) {
+    player.speedMultiplier = 1;
+    player.controlsReversed = false;
+    player.shielded = false;
+
     for (const event of this.activeEvents) {
       if (event.id === "speed_boost") {
         player.speedMultiplier = 1.6;
@@ -144,6 +160,57 @@ export class Match {
 
       if (event.id === "reverse_controls") {
         player.controlsReversed = true;
+      }
+
+      if (event.id === "shield") {
+        player.shielded = true;
+      }
+    }
+  }
+
+  getWalls() {
+    const event = this.activeEvents.find(
+      (item) => item.id === "moving_walls"
+    );
+
+    if (!event) return [];
+
+    const elapsed = (Date.now() - event.started_at) / 1000;
+    const rows = [100, 290, 480];
+
+    return rows.map((y, index) => ({
+      id: `wall_${index}`,
+      x: 620 + Math.sin(elapsed * 1.5 + index * 2) * 450,
+      y,
+      w: WALL_WIDTH,
+      h: WALL_HEIGHT
+    }));
+  }
+
+  checkWallCollisions() {
+    const walls = this.getWalls();
+
+    if (walls.length === 0) return;
+
+    const now = Date.now();
+
+    for (const player of this.players.values()) {
+      if (player.shielded) continue;
+      if (now < player.hitUntil) continue;
+
+      for (const wall of walls) {
+        const overlapX =
+          player.x < wall.x + wall.w && player.x + PLAYER_SIZE > wall.x;
+        const overlapY =
+          player.y < wall.y + wall.h && player.y + PLAYER_SIZE > wall.y;
+
+        if (overlapX && overlapY) {
+          player.score = Math.max(0, player.score - 1);
+          player.x = player.spawnX;
+          player.y = 320;
+          player.hitUntil = now + HIT_COOLDOWN_MS;
+          break;
+        }
       }
     }
   }
@@ -205,6 +272,10 @@ export class Match {
       event.ends_at = Date.now();
     }
 
+    if (eventId === "shield") {
+      event.ends_at = Date.now() + 10000;
+    }
+
     this.activeEvents.push(event);
 
     if (eventId === "extra_shards") {
@@ -262,7 +333,8 @@ export class Match {
       id: player.id,
       x: player.x,
       y: player.y,
-      score: player.score
+      score: player.score,
+      shielded: player.shielded
     }));
   }
 
@@ -279,6 +351,7 @@ export class Match {
       active_events: this.activeEvents,
       current_vote: this.currentVote,
       shards: this.shards,
+      walls: this.getWalls(),
       winner: this.phase === "ended" ? this.getWinner() : null
     };
   }

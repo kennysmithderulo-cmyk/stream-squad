@@ -18,12 +18,28 @@ export const VOTE_EVENTS = [
     id: "extra_shards",
     label: "Extra Shards",
     duration_ms: 0
+  },
+  {
+    id: "shield",
+    label: "Shield",
+    duration_ms: 10000
   }
 ];
 
+const FORCE_TEST = false;
+
 export function createVote() {
-  const shuffled = [...VOTE_EVENTS].sort(() => Math.random() - 0.5);
-  const options = shuffled.slice(0, 2);
+  let options;
+
+  if (FORCE_TEST) {
+    options = [
+      VOTE_EVENTS.find((event) => event.id === "moving_walls"),
+      VOTE_EVENTS.find((event) => event.id === "shield")
+    ];
+  } else {
+    const shuffled = [...VOTE_EVENTS].sort(() => Math.random() - 0.5);
+    options = shuffled.slice(0, 2);
+  }
 
   const vote = {
     vote_id: `vote_${Date.now()}`,
@@ -36,7 +52,6 @@ export function createVote() {
     resolved: false
   };
 
-  // Non-enumerable so it is not sent to clients in the JSON state
   Object.defineProperty(vote, "voters", {
     value: new Set(),
     enumerable: false

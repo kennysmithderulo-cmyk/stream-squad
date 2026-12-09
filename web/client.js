@@ -8,10 +8,12 @@ const hud = document.getElementById("hud");
 let socket;
 let players = {};
 let activeEvents = [];
+let previousEventIds = [];
 let currentVote = null;
 let lastVoteOptions = [];
 let voteTimer = null;
 let shards = [];
+let walls = [];
 let winner = null;
 let timeLeft = 0;
 let heldActions = [];
@@ -48,6 +50,7 @@ function connect() {
       }
 
       activeEvents = message.active_events;
+      checkForNewEvents();
 
       if (message.current_vote) {
         currentVote = message.current_vote;
@@ -59,6 +62,7 @@ function connect() {
       }
 
       shards = message.shards;
+      walls = message.walls || [];
       winner = message.winner;
       timeLeft = message.time_left_ms;
 
@@ -76,6 +80,24 @@ function connect() {
   };
 }
 
+function checkForNewEvents() {
+  const currentIds = activeEvents.map((event) => event.id);
+
+  const newEvents = currentIds.filter(
+    (id) => !previousEventIds.includes(id)
+  );
+
+  if (newEvents.length > 0) {
+    document.body.classList.add("event-active");
+
+    setTimeout(() => {
+      document.body.classList.remove("event-active");
+    }, 500);
+  }
+
+  previousEventIds = currentIds;
+}
+
 function showWinner() {
   if (!winner) return;
 
@@ -88,14 +110,29 @@ function showWinner() {
   context.fillText(
     `${winner} wins!`,
     canvas.width / 2,
-    canvas.height / 2 - 20
+    canvas.height / 2 - 60
   );
 
   context.font = "24px sans-serif";
+
+  const playerIds = Object.keys(players);
+  const scoreLines = playerIds.map(
+    (id) => `${id}: ${players[id].score}`
+  );
+
+  scoreLines.forEach((line, index) => {
+    context.fillText(
+      line,
+      canvas.width / 2,
+      canvas.height / 2 - 10 + index * 30
+    );
+  });
+
+  context.font = "20px sans-serif";
   context.fillText(
-    "Refresh the page to play again",
+    "Next match starting soon...",
     canvas.width / 2,
-    canvas.height / 2 + 30
+    canvas.height / 2 + 40 + scoreLines.length * 30
   );
 }
 
@@ -310,10 +347,20 @@ function draw() {
     context.fill();
   }
 
+  for (const wall of walls) {
+    context.fillStyle = "#ef4444";
+    context.fillRect(wall.x, wall.y, wall.w, wall.h);
+  }
+
   for (const playerId in players) {
     const player = players[playerId];
 
-    context.fillStyle = "#38bdf8";
+    if (player.shielded) {
+      context.fillStyle = "#a78bfa";
+    } else {
+      context.fillStyle = "#38bdf8";
+    }
+
     context.fillRect(player.x, player.y, 32, 32);
 
     context.fillStyle = "white";
