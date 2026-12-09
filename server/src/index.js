@@ -1,4 +1,8 @@
 import 'dotenv/config';
+import http from "http";
+import fs from "fs";
+import path from "path";
+import { fileURLToPath } from "url";
 import { WebSocketServer, WebSocket } from "ws";
 import { createRoom } from "./room.js";
 import { createVote, addVote } from "./votes.js";
@@ -7,7 +11,58 @@ const PORT = process.env.PORT || 8080;
 const FIRST_VOTE_DELAY_MS = 10000;
 const VOTE_COOLDOWN_MS = 20000;
 
-const wss = new WebSocketServer({ port: PORT });
+const currentDir = path.dirname(fileURLToPath(import.meta.url));
+const webDir = path.resolve(currentDir, "../../web");
+
+const CONTENT_TYPES = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".svg": "image/svg+xml",
+  ".ico": "image/x-icon",
+  ".json": "application/json"
+};
+
+const httpServer = http.createServer((req, res) => {
+  let urlPath;
+
+  try {
+    urlPath = decodeURIComponent(new URL(req.url, "http://localhost").pathname);
+  } catch {
+    res.writeHead(400);
+    res.end("Bad request");
+    return;
+  }
+
+  if (urlPath === "/") urlPath = "/index.html";
+
+  const filePath = path.normalize(path.join(webDir, urlPath));
+
+  if (!filePath.startsWith(webDir + path.sep)) {
+    res.writeHead(403);
+    res.end("Forbidden");
+    return;
+  }
+
+  fs.readFile(filePath, (error, content) => {
+    if (error) {
+      res.writeHead(404);
+      res.end("Not found");
+      return;
+    }
+
+    const type =
+      CONTENT_TYPES[path.extname(filePath).toLowerCase()] ||
+      "application/octet-stream";
+
+    res.writeHead(200, { "Content-Type": type });
+    res.end(content);
+  });
+});
+
+const wss = new WebSocketServer({ server: httpServer });
 const rooms = new Map();
 
 wss.on("connection", (socket) => {
@@ -18,6 +73,8 @@ wss.on("connection", (socket) => {
     } catch {
       return;
     }
+
+    if (!message || typeof message.room_id !== "string") return;
 
     const room = rooms.get(message.room_id);
     if (!room) {
@@ -74,7 +131,9 @@ setInterval(() => {
   }
 }, 1000);
 
-console.log(`Stream Squad server listening on ws://localhost:${PORT}`);
+httpServer.listen(PORT, () => {
+  console.log(`Stream Squad running at http://localhost:${PORT}`);
+});
 
 // Twitch chat connection
 const twitchToken = process.env.TWITCH_OAUTH_TOKEN;
@@ -115,7 +174,6 @@ function connectTwitch() {
     for (const line of lines) {
 
       if (line.startsWith('PING')) {
-        console.log('[twitch] sending PONG');
         tws.send('PONG :tmi.twitch.tv\r\n');
         continue;
       }

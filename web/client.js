@@ -1,4 +1,4 @@
-const SERVER_URL = `ws://${window.location.hostname || "localhost"}:8080`;
+const SERVER_URL = `${window.location.protocol === "https:" ? "wss" : "ws"}://${window.location.host}`;
 const ROOM_ID = "room_001";
 const WORLD_WIDTH = 1280;
 const WORLD_HEIGHT = 720;

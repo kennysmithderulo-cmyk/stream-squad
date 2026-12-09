@@ -59,7 +59,8 @@ export class Match {
   }
 
   addPlayer(socket, name) {
-    const playerId = `player_${this.players.size + 1}`;
+    this.playerCounter = (this.playerCounter || 0) + 1;
+    const playerId = `player_${this.playerCounter}`;
     const spawnX = 120 + this.players.size * 100;
 
     this.players.set(socket, {
