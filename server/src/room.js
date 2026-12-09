@@ -42,8 +42,16 @@ export function createRoom(roomId) {
       }
 
       if (message.type === "cast_vote") {
-        if (match.currentVote && !match.currentVote.resolved) {
-          addVote(match.currentVote, message.option_id);
+        const vote = match.currentVote;
+
+        if (
+          vote &&
+          !vote.resolved &&
+          Object.hasOwn(vote.tally, message.option_id) &&
+          !vote.voters.has(socket)
+        ) {
+          vote.voters.add(socket);
+          addVote(vote, message.option_id);
           this.broadcast(match.getState());
         }
       }
