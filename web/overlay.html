@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Stream Squad Overlay</title>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: transparent;
+      font-family: sans-serif;
+      color: white;
+      overflow: hidden;
+    }
+
+    #events {
+      position: fixed;
+      top: 12px;
+      left: 12px;
+      font-size: 22px;
+      text-shadow: 0 2px 4px black;
+    }
+
+    #vote {
+      position: fixed;
+      top: 12px;
+      right: 12px;
+      width: 320px;
+      background: rgba(0, 0, 0, 0.65);
+      border-radius: 10px;
+      padding: 12px;
+      display: none;
+    }
+
+    #vote-title {
+      font-size: 20px;
+      font-weight: bold;
+      margin-bottom: 8px;
+    }
+
+    .option {
+      margin: 6px 0;
+      font-size: 18px;
+    }
+
+    .bar {
+      height: 8px;
+      background: #4a90d9;
+      border-radius: 4px;
+      margin-top: 3px;
+      width: 0%;
+    }
+
+    .option.winner .bar {
+      background: #2ecc71;
+    }
+  </style>
+</head>
+<body>
+  <div id="events"></div>
+  <div id="vote">
+    <div id="vote-title"></div>
+    <div id="options"></div>
+  </div>
+
+  <script>
+    const SERVER_URL = `ws://${window.location.hostname || "localhost"}:8080`;
+    const ROOM_ID = "room_001";
+
+    const eventsEl = document.getElementById("events");
+    const voteEl = document.getElementById("vote");
+    const titleEl = document.getElementById("vote-title");
+    const optionsEl = document.getElementById("options");
+
+    let currentVote = null;
+    let winnerId = null;
+
+    function render() {
+      if (!currentVote) {
+        voteEl.style.display = "none";
+        return;
+      }
+
+      voteEl.style.display = "block";
+
+      const secondsLeft = Math.max(
+        0,
+        Math.ceil((currentVote.ends_at - Date.now()) / 1000)
+      );
+
+      titleEl.textContent = winnerId
+        ? "Vote result!"
+        : `Vote now! !vote 1-${currentVote.options.length} (${secondsLeft}s)`;
+
+      const total = Object.values(currentVote.tally)
+        .reduce((sum, count) => sum + count, 0);
+
+      optionsEl.innerHTML = "";
+
+      currentVote.options.forEach((option, index) => {
+        const count = currentVote.tally[option.id] || 0;
+        const percent = total > 0 ? (count / total) * 100 : 0;
+
+        const row = document.createElement("div");
+        row.className = "option" + (option.id === winnerId ? " winner" : "");
+        row.innerHTML =
+          `<div>${index + 1}. ${option.label} (${count})</div>` +
+          `<div class="bar" style="width:${percent}%"></div>`;
+
+        optionsEl.appendChild(row);
+      });
+    }
+
+    function connect() {
+      const socket = new WebSocket(SERVER_URL);
+
+      socket.onopen = () => {
+        socket.send(JSON.stringify({
+          type: "spectate",
+          room_id: ROOM_ID
+        }));
+      };
+
+      socket.onmessage = (event) => {
+        const message = JSON.parse(event.data);
+
+        if (message.type === "state_snapshot") {
+          const names = message.active_events.map((item) => item.id);
+
+          eventsEl.textContent = names.length
+            ? `Active: ${names.join(", ")}`
+            : "";
+
+          if (message.current_vote) {
+            currentVote = message.current_vote;
+            winnerId = null;
+          }
+
+          render();
+        }
+
+        if (message.type === "vote_result") {
+          winnerId = message.winner;
+          render();
+
+          setTimeout(() => {
+            currentVote = null;
+            winnerId = null;
+            render();
+          }, 3000);
+        }
+      };
+
+      socket.onclose = () => {
+        setTimeout(connect, 2000);
+      };
+    }
+
+    setInterval(render, 500);
+    connect();
+  </script>
+</body>
+</html>

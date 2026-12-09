@@ -26,32 +26,27 @@ export const VOTE_EVENTS = [
   }
 ];
 
-const FORCE_TEST = false;
+const OPTION_COUNT = 3;
 
 export function createVote() {
-  let options;
+  const shuffled = [...VOTE_EVENTS].sort(() => Math.random() - 0.5);
+  const options = shuffled.slice(0, OPTION_COUNT);
 
-  if (FORCE_TEST) {
-    options = [
-      VOTE_EVENTS.find((event) => event.id === "moving_walls"),
-      VOTE_EVENTS.find((event) => event.id === "shield")
-    ];
-  } else {
-    const shuffled = [...VOTE_EVENTS].sort(() => Math.random() - 0.5);
-    options = shuffled.slice(0, 2);
+  const tally = {};
+
+  for (const option of options) {
+    tally[option.id] = 0;
   }
 
   const vote = {
     vote_id: `vote_${Date.now()}`,
     options,
-    tally: {
-      [options[0].id]: 0,
-      [options[1].id]: 0
-    },
+    tally,
     ends_at: Date.now() + 15000,
     resolved: false
   };
 
+  // Non-enumerable so it is not sent to clients in the JSON state
   Object.defineProperty(vote, "voters", {
     value: new Set(),
     enumerable: false

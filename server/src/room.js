@@ -23,13 +23,18 @@ export function createRoom(roomId) {
     handleMessage(socket, message) {
       if (message.type === "join") {
         clients.add(socket);
-        match.addPlayer(socket);
+        match.addPlayer(socket, message.name);
 
         this.broadcast({
           type: "room_state",
           room_id: this.id,
           players: match.getPlayerSummaries()
         });
+      }
+
+      if (message.type === "spectate") {
+        clients.add(socket);
+        socket.send(JSON.stringify(match.getState()));
       }
 
       if (message.type === "input") {

@@ -1,4 +1,4 @@
-const SERVER_URL = "ws://localhost:8080";
+const SERVER_URL = `ws://${window.location.hostname || "localhost"}:8080`;
 const ROOM_ID = "room_001";
 const WORLD_WIDTH = 1280;
 const WORLD_HEIGHT = 720;
@@ -31,6 +31,21 @@ let joystickCenterX = 0;
 let joystickCenterY = 0;
 let joystickX = 0;
 let joystickY = 0;
+
+function getPlayerName() {
+  let name = localStorage.getItem("playerName");
+
+  if (!name) {
+    name = prompt("Enter your player name (max 16 characters):") || "";
+    name = name.trim().slice(0, 16);
+
+    if (name) {
+      localStorage.setItem("playerName", name);
+    }
+  }
+
+  return name;
+}
 
 function unlockAudio() {
   if (!audioContext) {
@@ -109,7 +124,8 @@ function connect() {
 
     socket.send(JSON.stringify({
       type: "join",
-      room_id: ROOM_ID
+      room_id: ROOM_ID,
+      name: getPlayerName()
     }));
   };
 
@@ -195,7 +211,11 @@ function showWinner() {
   y += 40;
 
   for (const id of Object.keys(players)) {
-    context.fillText(`${id}: ${players[id].score}`, canvas.width / 2, y);
+    context.fillText(
+      `${players[id].name}: ${players[id].score}`,
+      canvas.width / 2,
+      y
+    );
     y += 30;
   }
 
@@ -209,7 +229,7 @@ function showWinner() {
 
     for (const entry of leaderboard.slice(0, 5)) {
       context.fillText(
-        `${entry.id}: ${entry.wins}`,
+        `${entry.name}: ${entry.wins}`,
         canvas.width / 2,
         y
       );
@@ -264,15 +284,15 @@ function updateVotePanel() {
 
   let html = `<div class="vote-timer">Vote ends in ${secondsLeft}s</div>`;
 
-  for (const option of currentVote.options) {
+  currentVote.options.forEach((option, index) => {
     const count = currentVote.tally[option.id] || 0;
 
     html += `
       <button class="vote-button" data-option="${option.id}">
-        ${option.label} (${count})
+        ${index + 1}. ${option.label} (${count})
       </button>
     `;
-  }
+  });
 
   panel.innerHTML = html;
 
@@ -476,7 +496,7 @@ function draw() {
     context.fillRect(player.x, player.y, 32, 32);
 
     context.fillStyle = "white";
-    context.fillText(player.id, player.x, player.y - 8);
+    context.fillText(player.name || player.id, player.x, player.y - 8);
   }
 
   context.restore();

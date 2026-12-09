@@ -8,6 +8,12 @@ const WALL_WIDTH = 28;
 const WALL_HEIGHT = 180;
 const HIT_COOLDOWN_MS = 1000;
 
+function cleanPlayerName(name) {
+  if (typeof name !== "string") return "";
+
+  return name.replace(/[^\w \-]/g, "").trim().slice(0, 16);
+}
+
 export class Match {
   constructor() {
     this.players = new Map();
@@ -52,12 +58,13 @@ export class Match {
     }
   }
 
-  addPlayer(socket) {
+  addPlayer(socket, name) {
     const playerId = `player_${this.players.size + 1}`;
     const spawnX = 120 + this.players.size * 100;
 
     this.players.set(socket, {
       id: playerId,
+      name: cleanPlayerName(name) || playerId,
       x: spawnX,
       y: 320,
       spawnX,
@@ -89,10 +96,11 @@ export class Match {
 
     this.phase = "ended";
 
-    const winnerId = this.getWinner();
+    const winnerPlayer = this.getWinnerPlayer();
 
-    if (winnerId) {
-      this.wins[winnerId] = (this.wins[winnerId] || 0) + 1;
+    if (winnerPlayer) {
+      const name = winnerPlayer.name;
+      this.wins[name] = (this.wins[name] || 0) + 1;
     }
   }
 
@@ -330,14 +338,14 @@ export class Match {
     }
   }
 
-  getWinner() {
+  getWinnerPlayer() {
     let winner = null;
     let highestScore = -1;
 
     for (const player of this.players.values()) {
       if (player.score > highestScore) {
         highestScore = player.score;
-        winner = player.id;
+        winner = player;
       }
     }
 
@@ -346,13 +354,14 @@ export class Match {
 
   getLeaderboard() {
     return Object.entries(this.wins)
-      .map(([id, wins]) => ({ id, wins }))
+      .map(([name, wins]) => ({ name, wins }))
       .sort((a, b) => b.wins - a.wins);
   }
 
   getPlayerSummaries() {
     return [...this.players.values()].map((player) => ({
       id: player.id,
+      name: player.name,
       x: player.x,
       y: player.y,
       score: player.score,
@@ -361,6 +370,9 @@ export class Match {
   }
 
   getState() {
+    const winnerPlayer =
+      this.phase === "ended" ? this.getWinnerPlayer() : null;
+
     return {
       type: "state_snapshot",
       tick: this.tick,
@@ -375,7 +387,7 @@ export class Match {
       shards: this.shards,
       walls: this.getWalls(),
       leaderboard: this.getLeaderboard(),
-      winner: this.phase === "ended" ? this.getWinner() : null
+      winner: winnerPlayer ? winnerPlayer.name : null
     };
   }
 }

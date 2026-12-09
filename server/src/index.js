@@ -107,7 +107,7 @@ function connectTwitch() {
     tws.send(`NICK ${twitchNick}\r\n`);
     tws.send(`JOIN #${twitchChannel}\r\n`);
     console.log(`[twitch] joined #${twitchChannel}`);
-    twitchSay('Stream Squad vote bot is live! Type !vote 1 or !vote 2');
+    twitchSay('Stream Squad vote bot is live! Type !vote 1, !vote 2 or !vote 3');
   });
 
   tws.on('message', (data) => {
@@ -123,9 +123,8 @@ function connectTwitch() {
       const match = line.match(/PRIVMSG #\w+ :(.+)/);
       if (match) {
         const msg = match[1].trim();
-        const voteNum = msg === '!vote 1' ? 1
-          : msg === '!vote 2' ? 2
-          : null;
+        const voteMatch = msg.match(/^!vote\s+([1-3])$/i);
+        const voteNum = voteMatch ? Number(voteMatch[1]) : null;
 
         if (voteNum) {
           for (const room of rooms.values()) {
