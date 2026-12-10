@@ -8,6 +8,23 @@ const WALL_HEIGHT = 180;
 const HIT_COOLDOWN_MS = 1000;
 const INTERMISSION_MS = 3000;
 const BASE_SPEED = 260;
+const MAX_PLAYERS = 12;
+const INPUT_HOLD_MS = 120;
+
+const COLORS = [
+  "#38bdf8",
+  "#f472b6",
+  "#4ade80",
+  "#fb923c",
+  "#c084fc",
+  "#facc15",
+  "#2dd4bf",
+  "#f87171",
+  "#a3e635",
+  "#60a5fa",
+  "#e879f9",
+  "#fbbf24"
+];
 
 function cleanPlayerName(name) {
   if (typeof name !== "string") return "";
@@ -37,11 +54,16 @@ export class Match {
     this.onVoteResult = null;
     this.wins = {};
     this.playerCounter = 0;
+    this.maxPlayers = MAX_PLAYERS;
     this.resetMatch();
   }
 
   get level() {
     return LEVELS[this.levelIndex];
+  }
+
+  isFull() {
+    return this.players.size >= MAX_PLAYERS;
   }
 
   resetMatch() {
@@ -53,15 +75,12 @@ export class Match {
     this.intermissionUntil = 0;
     this.frozenAt = 0;
 
-    let index = 0;
-
     for (const player of this.players.values()) {
       player.score = 0;
       player.speedMultiplier = 1;
       player.controlsReversed = false;
       player.shielded = false;
       player.hitUntil = 0;
-      index += 1;
     }
 
     this.startLevel(0);
@@ -76,9 +95,13 @@ export class Match {
     this.frozenAt = 0;
     this.shards = [];
 
-    for (let i = 0; i < this.level.shardGoal; i += 1) {
+    const shardCount = this.level.shardGoal + Math.floor(this.players.size / 3);
+
+    for (let i = 0; i < shardCount; i += 1) {
       this.shards.push(this.makeShard(`shard_${levelIndex}_${i}`));
     }
+
+    this.levelGoal = shardCount;
 
     let index = 0;
 
@@ -92,11 +115,14 @@ export class Match {
       player.vx = 0;
       player.vy = 0;
       player.queuedActions = [];
+      player.lastActions = [];
+      player.lastInputAt = 0;
       index += 1;
     }
 
     console.log(
-      `[match] level ${levelIndex + 1}/${LEVELS.length}: ${this.level.name}`
+      `[match] level ${levelIndex + 1}/${LEVELS.length}: ${this.level.name}` +
+        ` (${this.players.size} players, goal ${this.levelGoal})`
     );
   }
 
@@ -123,6 +149,17 @@ export class Match {
     return { id, x, y, collected: false };
   }
 
+  pickColor() {
+    const used = new Set(
+      [...this.players.values()].map((player) => player.color)
+    );
+
+    return (
+      COLORS.find((color) => !used.has(color)) ||
+      COLORS[this.playerCounter % COLORS.length]
+    );
+  }
+
   addPlayer(socket, name) {
     this.playerCounter += 1;
     const playerId = `player_${this.playerCounter}`;
@@ -131,6 +168,7 @@ export class Match {
     this.players.set(socket, {
       id: playerId,
       name: cleanPlayerName(name) || playerId,
+      color: this.pickColor(),
       x: spawn.x,
       y: spawn.y,
       spawnX: spawn.x,
@@ -142,8 +180,12 @@ export class Match {
       controlsReversed: false,
       shielded: false,
       hitUntil: 0,
-      queuedActions: []
+      queuedActions: [],
+      lastActions: [],
+      lastInputAt: 0
     });
+
+    return playerId;
   }
 
   removePlayer(socket) {
@@ -155,8 +197,11 @@ export class Match {
 
     if (!player || this.phase !== "playing") return;
     if (this.intermissionUntil) return;
+    if (!Array.isArray(actions)) return;
 
-    player.queuedActions.push(...(actions || []));
+    player.queuedActions = actions.slice(0, 8);
+    player.lastActions = player.queuedActions;
+    player.lastInputAt = Date.now();
   }
 
   endMatch() {
@@ -201,7 +246,7 @@ export class Match {
     }
 
     for (const player of this.players.values()) {
-      this.applyInput(player);
+      this.applyInput(player, now);
       this.applyPhysics(player);
       this.applyEvents(player);
     }
@@ -217,8 +262,10 @@ export class Match {
     }
   }
 
-  applyInput(player) {
-    const actions = player.queuedActions;
+  applyInput(player, now) {
+    const fresh = now - player.lastInputAt <= INPUT_HOLD_MS;
+    const actions = fresh ? player.lastActions : [];
+
     player.queuedActions = [];
 
     let directionX = 0;
@@ -231,9 +278,17 @@ export class Match {
       if (action === "move_down") directionY += 1;
     }
 
+    directionX = Math.max(-1, Math.min(1, directionX));
+    directionY = Math.max(-1, Math.min(1, directionY));
+
     if (player.controlsReversed) {
       directionX *= -1;
       directionY *= -1;
+    }
+
+    if (directionX !== 0 && directionY !== 0) {
+      directionX *= 0.7071;
+      directionY *= 0.7071;
     }
 
     const speed = BASE_SPEED * this.level.speed * player.speedMultiplier;
@@ -418,7 +473,7 @@ export class Match {
       }
     }
 
-    if (this.levelCollected >= this.level.shardGoal) {
+    if (this.levelCollected >= this.levelGoal) {
       this.finishLevel();
     }
   }
@@ -459,6 +514,7 @@ export class Match {
     return [...this.players.values()].map((player) => ({
       id: player.id,
       name: player.name,
+      color: player.color,
       x: player.x,
       y: player.y,
       score: player.score,
@@ -479,9 +535,10 @@ export class Match {
       level: this.levelIndex + 1,
       level_count: LEVELS.length,
       level_name: this.level.name,
-      level_goal: this.level.shardGoal,
-      level_collected: Math.min(this.levelCollected, this.level.shardGoal),
+      level_goal: this.levelGoal,
+      level_collected: Math.min(this.levelCollected, this.levelGoal),
       level_complete: Boolean(this.intermissionUntil),
+      max_players: MAX_PLAYERS,
       time_left_ms: Math.max(
         0,
         this.level.timeMs - (clock - this.startedAt)

@@ -2,12 +2,15 @@ const SERVER_URL = `${window.location.protocol === "https:" ? "wss" : "ws"}://${
 const ROOM_ID = "room_001";
 const WORLD_WIDTH = 1280;
 const WORLD_HEIGHT = 720;
+const INPUT_INTERVAL_MS = 50;
 
 const canvas = document.getElementById("game");
 const context = canvas.getContext("2d");
 const hud = document.getElementById("hud");
 
 let socket;
+let myPlayerId = null;
+let roomFull = false;
 let players = {};
 let activeEvents = [];
 let previousEventIds = [];
@@ -22,6 +25,15 @@ let timeLeft = 0;
 let heldActions = [];
 let previousTotalScore = null;
 let audioContext = null;
+
+let level = 1;
+let levelCount = 1;
+let levelName = "";
+let levelGoal = 0;
+let levelCollected = 0;
+let levelComplete = false;
+let maxPlayers = 12;
+let previousLevel = null;
 
 const joystick = document.getElementById("joystick");
 const joystickHandle = document.getElementById("joystick-handle");
@@ -101,19 +113,24 @@ function soundVoteResult() {
   playTone(784, 0.25, "triangle", 0.1, 0.3);
 }
 
-function checkScoreSounds() {
-  let total = 0;
+function soundLevelUp() {
+  playTone(523, 0.12, "triangle", 0.1, 0);
+  playTone(659, 0.12, "triangle", 0.1, 0.1);
+  playTone(784, 0.12, "triangle", 0.1, 0.2);
+  playTone(1047, 0.3, "triangle", 0.1, 0.3);
+}
 
-  for (const id in players) {
-    total += players[id].score;
-  }
+function checkScoreSounds() {
+  const me = players[myPlayerId];
+
+  if (!me) return;
 
   if (previousTotalScore !== null) {
-    if (total > previousTotalScore) soundCollect();
-    if (total < previousTotalScore) soundHit();
+    if (me.score > previousTotalScore) soundCollect();
+    if (me.score < previousTotalScore) soundHit();
   }
 
-  previousTotalScore = total;
+  previousTotalScore = me.score;
 }
 
 function connect() {
@@ -121,6 +138,7 @@ function connect() {
 
   socket.onopen = () => {
     hud.textContent = "Connected";
+    roomFull = false;
 
     socket.send(JSON.stringify({
       type: "join",
@@ -131,6 +149,17 @@ function connect() {
 
   socket.onmessage = (event) => {
     const message = JSON.parse(event.data);
+
+    if (message.type === "welcome") {
+      myPlayerId = message.player_id;
+      maxPlayers = message.max_players || maxPlayers;
+    }
+
+    if (message.type === "room_full") {
+      roomFull = true;
+      hud.textContent =
+        `Room is full (${message.max_players} players max). Refresh to try again.`;
+    }
 
     if (message.type === "state_snapshot") {
       players = {};
@@ -159,6 +188,20 @@ function connect() {
       winner = message.winner;
       timeLeft = message.time_left_ms;
 
+      level = message.level || 1;
+      levelCount = message.level_count || 1;
+      levelName = message.level_name || "";
+      levelGoal = message.level_goal || 0;
+      levelCollected = message.level_collected || 0;
+      levelComplete = Boolean(message.level_complete);
+      maxPlayers = message.max_players || maxPlayers;
+
+      if (previousLevel !== null && level > previousLevel) {
+        soundLevelUp();
+      }
+
+      previousLevel = level;
+
       updateHud();
     }
 
@@ -169,6 +212,8 @@ function connect() {
   };
 
   socket.onclose = () => {
+    myPlayerId = null;
+    previousTotalScore = null;
     hud.textContent = "Disconnected. Reconnecting...";
     setTimeout(connect, 2000);
   };
@@ -193,6 +238,80 @@ function checkForNewEvents() {
   previousEventIds = currentIds;
 }
 
+function sortedPlayers() {
+  return Object.values(players).sort((a, b) => b.score - a.score);
+}
+
+function drawScoreboard() {
+  const list = sortedPlayers().slice(0, 8);
+
+  if (list.length === 0) return;
+
+  const panelWidth = 190;
+  const rowHeight = 24;
+  const panelHeight = 30 + list.length * rowHeight;
+  const x = WORLD_WIDTH - panelWidth - 12;
+  const y = 12;
+
+  context.fillStyle = "rgba(0, 0, 0, 0.55)";
+  context.fillRect(x, y, panelWidth, panelHeight);
+
+  context.textAlign = "left";
+  context.font = "bold 14px sans-serif";
+  context.fillStyle = "white";
+  context.fillText(
+    `Players ${Object.keys(players).length}/${maxPlayers}`,
+    x + 10,
+    y + 20
+  );
+
+  context.font = "14px sans-serif";
+
+  list.forEach((player, index) => {
+    const rowY = y + 30 + index * rowHeight + 14;
+
+    context.fillStyle = player.color || "#38bdf8";
+    context.fillRect(x + 10, rowY - 11, 12, 12);
+
+    context.fillStyle = player.id === myPlayerId ? "#facc15" : "white";
+    context.fillText(player.name, x + 28, rowY);
+
+    context.textAlign = "right";
+    context.fillText(String(player.score), x + panelWidth - 10, rowY);
+    context.textAlign = "left";
+  });
+}
+
+function drawLevelBanner() {
+  context.textAlign = "left";
+  context.font = "bold 20px sans-serif";
+  context.fillStyle = "white";
+  context.fillText(
+    `Level ${level}/${levelCount}: ${levelName}`,
+    16,
+    30
+  );
+
+  context.font = "16px sans-serif";
+  context.fillStyle = "#facc15";
+  context.fillText(`Shards ${levelCollected}/${levelGoal}`, 16, 54);
+
+  if (levelComplete) {
+    context.fillStyle = "rgba(0, 0, 0, 0.6)";
+    context.fillRect(0, WORLD_HEIGHT / 2 - 50, WORLD_WIDTH, 100);
+
+    context.fillStyle = "#4ade80";
+    context.textAlign = "center";
+    context.font = "bold 48px sans-serif";
+    context.fillText(
+      "Level complete!",
+      WORLD_WIDTH / 2,
+      WORLD_HEIGHT / 2 + 16
+    );
+    context.textAlign = "left";
+  }
+}
+
 function showWinner() {
   if (!winner) return;
 
@@ -210,9 +329,9 @@ function showWinner() {
   context.font = "24px sans-serif";
   y += 40;
 
-  for (const id of Object.keys(players)) {
+  for (const player of sortedPlayers().slice(0, 6)) {
     context.fillText(
-      `${players[id].name}: ${players[id].score}`,
+      `${player.name}: ${player.score}`,
       canvas.width / 2,
       y
     );
@@ -246,12 +365,16 @@ function showWinner() {
 }
 
 function updateHud() {
+  if (roomFull) return;
+
   const seconds = Math.ceil(timeLeft / 1000);
   const eventNames = activeEvents
     .map((event) => event.id)
     .join(", ");
 
-  hud.textContent = `Time: ${seconds}s | Events: ${eventNames || "None"}`;
+  hud.textContent =
+    `Level ${level}/${levelCount} | Time: ${seconds}s | ` +
+    `Events: ${eventNames || "None"}`;
 
   updateVotePanel();
 }
@@ -402,6 +525,8 @@ function setupControls() {
   for (const button of buttons) {
     const action = button.dataset.action;
 
+    if (!action) continue;
+
     button.addEventListener("touchstart", (event) => {
       event.preventDefault();
 
@@ -425,10 +550,38 @@ function setupControls() {
       heldActions = heldActions.filter((item) => item !== action);
     });
   }
+
+  const keyMap = {
+    ArrowLeft: "move_left",
+    ArrowRight: "move_right",
+    ArrowUp: "move_up",
+    ArrowDown: "move_down",
+    a: "move_left",
+    d: "move_right",
+    w: "move_up",
+    s: "move_down"
+  };
+
+  window.addEventListener("keydown", (event) => {
+    const action = keyMap[event.key];
+
+    if (action && !heldActions.includes(action)) {
+      heldActions.push(action);
+    }
+  });
+
+  window.addEventListener("keyup", (event) => {
+    const action = keyMap[event.key];
+
+    if (action) {
+      heldActions = heldActions.filter((item) => item !== action);
+    }
+  });
 }
 
 function sendInput() {
   if (!socket || socket.readyState !== WebSocket.OPEN) return;
+  if (roomFull) return;
 
   const actions = [...heldActions];
 
@@ -477,7 +630,7 @@ function draw() {
   }
 
   for (const wall of walls) {
-    context.fillStyle = "#ef4444";
+    context.fillStyle = wall.kind === "solid" ? "#64748b" : "#ef4444";
     context.fillRect(wall.x, wall.y, wall.w, wall.h);
   }
 
@@ -486,18 +639,26 @@ function draw() {
 
   for (const playerId in players) {
     const player = players[playerId];
+    const isMe = player.id === myPlayerId;
 
-    if (player.shielded) {
-      context.fillStyle = "#a78bfa";
-    } else {
-      context.fillStyle = "#38bdf8";
-    }
+    context.fillStyle = player.shielded
+      ? "#a78bfa"
+      : player.color || "#38bdf8";
 
     context.fillRect(player.x, player.y, 32, 32);
 
-    context.fillStyle = "white";
+    if (isMe) {
+      context.strokeStyle = "white";
+      context.lineWidth = 3;
+      context.strokeRect(player.x - 1, player.y - 1, 34, 34);
+    }
+
+    context.fillStyle = isMe ? "#facc15" : "white";
     context.fillText(player.name || player.id, player.x, player.y - 8);
   }
+
+  drawLevelBanner();
+  drawScoreboard();
 
   context.restore();
 
@@ -506,12 +667,7 @@ function draw() {
   requestAnimationFrame(draw);
 }
 
-function gameLoop() {
-  sendInput();
-  requestAnimationFrame(gameLoop);
-}
-
 setupControls();
 connect();
 draw();
-gameLoop();
+setInterval(sendInput, INPUT_INTERVAL_MS);

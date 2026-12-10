@@ -20,16 +20,41 @@ export function createRoom(roomId) {
       }
     },
 
+    broadcastRoomState() {
+      this.broadcast({
+        type: "room_state",
+        room_id: this.id,
+        players: match.getPlayerSummaries()
+      });
+    },
+
     handleMessage(socket, message) {
       if (message.type === "join") {
-        clients.add(socket);
-        match.addPlayer(socket, message.name);
+        if (match.players.has(socket)) return;
 
-        this.broadcast({
-          type: "room_state",
-          room_id: this.id,
-          players: match.getPlayerSummaries()
-        });
+        if (match.isFull()) {
+          socket.send(
+            JSON.stringify({
+              type: "room_full",
+              max_players: match.maxPlayers
+            })
+          );
+          return;
+        }
+
+        clients.add(socket);
+
+        const playerId = match.addPlayer(socket, message.name);
+
+        socket.send(
+          JSON.stringify({
+            type: "welcome",
+            player_id: playerId,
+            max_players: match.maxPlayers
+          })
+        );
+
+        this.broadcastRoomState();
       }
 
       if (message.type === "spectate") {
@@ -58,8 +83,14 @@ export function createRoom(roomId) {
     },
 
     removeClient(socket) {
+      const hadPlayer = match.players.has(socket);
+
       clients.delete(socket);
       match.removePlayer(socket);
+
+      if (hadPlayer) {
+        this.broadcastRoomState();
+      }
     }
   };
 
