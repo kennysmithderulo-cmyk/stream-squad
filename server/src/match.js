@@ -1,12 +1,13 @@
-import { createVote, resolveVote } from "./votes.js";
+import { resolveVote } from "./votes.js";
+import { LEVELS } from "./levels.js";
 
 const TICK_RATE = 20;
-const MATCH_DURATION_MS = 180000;
-const WINNING_SCORE = 10;
 const PLAYER_SIZE = 32;
 const WALL_WIDTH = 28;
 const WALL_HEIGHT = 180;
 const HIT_COOLDOWN_MS = 1000;
+const INTERMISSION_MS = 3000;
+const BASE_SPEED = 260;
 
 function cleanPlayerName(name) {
   if (typeof name !== "string") return "";
@@ -14,61 +15,126 @@ function cleanPlayerName(name) {
   return name.replace(/[^\w \-]/g, "").trim().slice(0, 16);
 }
 
+function spawnPoint(index) {
+  return {
+    x: 60 + (index % 5) * 80,
+    y: 320 + (Math.floor(index / 5) % 4) * 60
+  };
+}
+
+function overlaps(x, y, wall) {
+  return (
+    x < wall.x + wall.w &&
+    x + PLAYER_SIZE > wall.x &&
+    y < wall.y + wall.h &&
+    y + PLAYER_SIZE > wall.y
+  );
+}
+
 export class Match {
   constructor() {
     this.players = new Map();
     this.onVoteResult = null;
     this.wins = {};
+    this.playerCounter = 0;
     this.resetMatch();
+  }
+
+  get level() {
+    return LEVELS[this.levelIndex];
   }
 
   resetMatch() {
     this.tick = 0;
-    this.startedAt = Date.now();
     this.endedAt = null;
     this.phase = "playing";
     this.activeEvents = [];
     this.currentVote = null;
-    this.shards = [];
-
-    for (let i = 0; i < 8; i += 1) {
-      this.shards.push({
-        id: `shard_${i}`,
-        x: 100 + Math.random() * 1040,
-        y: 100 + Math.random() * 480,
-        collected: false
-      });
-    }
+    this.intermissionUntil = 0;
+    this.frozenAt = 0;
 
     let index = 0;
 
     for (const player of this.players.values()) {
-      player.x = 120 + index * 100;
-      player.y = 320;
-      player.vx = 0;
-      player.vy = 0;
       player.score = 0;
       player.speedMultiplier = 1;
       player.controlsReversed = false;
       player.shielded = false;
       player.hitUntil = 0;
-      player.spawnX = player.x;
+      index += 1;
+    }
+
+    this.startLevel(0);
+  }
+
+  startLevel(levelIndex) {
+    this.levelIndex = levelIndex;
+    this.levelCollected = 0;
+    this.startedAt = Date.now();
+    this.levelStartedAt = Date.now();
+    this.intermissionUntil = 0;
+    this.frozenAt = 0;
+    this.shards = [];
+
+    for (let i = 0; i < this.level.shardGoal; i += 1) {
+      this.shards.push(this.makeShard(`shard_${levelIndex}_${i}`));
+    }
+
+    let index = 0;
+
+    for (const player of this.players.values()) {
+      const spawn = spawnPoint(index);
+
+      player.x = spawn.x;
+      player.y = spawn.y;
+      player.spawnX = spawn.x;
+      player.spawnY = spawn.y;
+      player.vx = 0;
+      player.vy = 0;
       player.queuedActions = [];
       index += 1;
     }
+
+    console.log(
+      `[match] level ${levelIndex + 1}/${LEVELS.length}: ${this.level.name}`
+    );
+  }
+
+  makeShard(id) {
+    let x = 0;
+    let y = 0;
+
+    for (let attempt = 0; attempt < 60; attempt += 1) {
+      x = 100 + Math.random() * 1040;
+      y = 100 + Math.random() * 480;
+
+      const blocked = this.level.walls.some((wall) =>
+        overlaps(x - 20, y - 20, {
+          x: wall.x - 20,
+          y: wall.y - 20,
+          w: wall.w + 40,
+          h: wall.h + 40
+        })
+      );
+
+      if (!blocked) break;
+    }
+
+    return { id, x, y, collected: false };
   }
 
   addPlayer(socket, name) {
-    this.playerCounter = (this.playerCounter || 0) + 1;
+    this.playerCounter += 1;
     const playerId = `player_${this.playerCounter}`;
-    const spawnX = 120 + this.players.size * 100;
+    const spawn = spawnPoint(this.players.size);
 
     this.players.set(socket, {
       id: playerId,
       name: cleanPlayerName(name) || playerId,
-      x: spawnX,
-      y: 320,
-      spawnX,
+      x: spawn.x,
+      y: spawn.y,
+      spawnX: spawn.x,
+      spawnY: spawn.y,
       vx: 0,
       vy: 0,
       score: 0,
@@ -88,6 +154,7 @@ export class Match {
     const player = this.players.get(socket);
 
     if (!player || this.phase !== "playing") return;
+    if (this.intermissionUntil) return;
 
     player.queuedActions.push(...(actions || []));
   }
@@ -96,6 +163,7 @@ export class Match {
     if (this.phase === "ended") return;
 
     this.phase = "ended";
+    this.intermissionUntil = 0;
 
     const winnerPlayer = this.getWinnerPlayer();
 
@@ -118,7 +186,19 @@ export class Match {
 
     if (this.phase !== "playing") return;
 
+    const now = Date.now();
+
     this.tick += 1;
+
+    if (this.intermissionUntil) {
+      this.updateVote();
+
+      if (now >= this.intermissionUntil) {
+        this.startLevel(this.levelIndex + 1);
+      }
+
+      return;
+    }
 
     for (const player of this.players.values()) {
       this.applyInput(player);
@@ -130,10 +210,9 @@ export class Match {
     this.checkWallCollisions();
     this.checkShardCollisions();
 
-    if (
-      this.phase === "playing" &&
-      Date.now() - this.startedAt >= MATCH_DURATION_MS
-    ) {
+    if (this.phase !== "playing" || this.intermissionUntil) return;
+
+    if (now - this.startedAt >= this.level.timeMs) {
       this.endMatch();
     }
   }
@@ -157,7 +236,7 @@ export class Match {
       directionY *= -1;
     }
 
-    const speed = 260 * player.speedMultiplier;
+    const speed = BASE_SPEED * this.level.speed * player.speedMultiplier;
 
     player.vx = directionX * speed;
     player.vy = directionY * speed;
@@ -165,12 +244,21 @@ export class Match {
 
   applyPhysics(player) {
     const deltaTime = 1 / TICK_RATE;
+    const walls = this.level.walls;
 
-    player.x += player.vx * deltaTime;
-    player.y += player.vy * deltaTime;
+    let nextX = player.x + player.vx * deltaTime;
+    nextX = Math.max(20, Math.min(1240, nextX));
 
-    player.x = Math.max(20, Math.min(1240, player.x));
-    player.y = Math.max(20, Math.min(680, player.y));
+    if (!walls.some((wall) => overlaps(nextX, player.y, wall))) {
+      player.x = nextX;
+    }
+
+    let nextY = player.y + player.vy * deltaTime;
+    nextY = Math.max(20, Math.min(680, nextY));
+
+    if (!walls.some((wall) => overlaps(player.x, nextY, wall))) {
+      player.y = nextY;
+    }
   }
 
   applyEvents(player) {
@@ -193,18 +281,20 @@ export class Match {
     }
   }
 
-  getWalls() {
+  getHazardWalls() {
     const event = this.activeEvents.find(
       (item) => item.id === "moving_walls"
     );
 
-    if (!event) return [];
+    if (!event && !this.level.hazards) return [];
 
-    const elapsed = (Date.now() - event.started_at) / 1000;
+    const startedAt = event ? event.started_at : this.levelStartedAt;
+    const elapsed = (Date.now() - startedAt) / 1000;
     const rows = [100, 290, 480];
 
     return rows.map((y, index) => ({
       id: `wall_${index}`,
+      kind: "hazard",
       x: 620 + Math.sin(elapsed * 1.5 + index * 2) * 450,
       y,
       w: WALL_WIDTH,
@@ -212,8 +302,23 @@ export class Match {
     }));
   }
 
+  getSolidWalls() {
+    return this.level.walls.map((wall, index) => ({
+      id: `solid_${this.levelIndex}_${index}`,
+      kind: "solid",
+      x: wall.x,
+      y: wall.y,
+      w: wall.w,
+      h: wall.h
+    }));
+  }
+
+  getWalls() {
+    return [...this.getSolidWalls(), ...this.getHazardWalls()];
+  }
+
   checkWallCollisions() {
-    const walls = this.getWalls();
+    const walls = this.getHazardWalls();
 
     if (walls.length === 0) return;
 
@@ -224,15 +329,10 @@ export class Match {
       if (now < player.hitUntil) continue;
 
       for (const wall of walls) {
-        const overlapX =
-          player.x < wall.x + wall.w && player.x + PLAYER_SIZE > wall.x;
-        const overlapY =
-          player.y < wall.y + wall.h && player.y + PLAYER_SIZE > wall.y;
-
-        if (overlapX && overlapY) {
+        if (overlaps(player.x, player.y, wall)) {
           player.score = Math.max(0, player.score - 1);
           player.x = player.spawnX;
-          player.y = 320;
+          player.y = player.spawnY;
           player.hitUntil = now + HIT_COOLDOWN_MS;
           break;
         }
@@ -251,7 +351,7 @@ export class Match {
       return;
     }
 
-    if (Date.now() >= this.currentVote.ends_at) {
+    if (now >= this.currentVote.ends_at) {
       const winningEventId = resolveVote(this.currentVote);
 
       if (winningEventId) {
@@ -275,33 +375,21 @@ export class Match {
       return;
     }
 
-    const event = {
-      id: eventId,
-      started_at: Date.now(),
-      ends_at: Date.now() + 10000
+    const durations = {
+      speed_boost: 10000,
+      reverse_controls: 8000,
+      moving_walls: 12000,
+      extra_shards: 0,
+      shield: 10000
     };
 
-    if (eventId === "speed_boost") {
-      event.ends_at = Date.now() + 10000;
-    }
+    const now = Date.now();
 
-    if (eventId === "reverse_controls") {
-      event.ends_at = Date.now() + 8000;
-    }
-
-    if (eventId === "moving_walls") {
-      event.ends_at = Date.now() + 12000;
-    }
-
-    if (eventId === "extra_shards") {
-      event.ends_at = Date.now();
-    }
-
-    if (eventId === "shield") {
-      event.ends_at = Date.now() + 10000;
-    }
-
-    this.activeEvents.push(event);
+    this.activeEvents.push({
+      id: eventId,
+      started_at: now,
+      ends_at: now + (durations[eventId] ?? 10000)
+    });
 
     if (eventId === "extra_shards") {
       this.spawnExtraShards();
@@ -310,12 +398,7 @@ export class Match {
 
   spawnExtraShards() {
     for (let i = 0; i < 3; i += 1) {
-      this.shards.push({
-        id: `shard_${Date.now()}_${i}`,
-        x: 100 + Math.random() * 1040,
-        y: 100 + Math.random() * 480,
-        collected: false
-      });
+      this.shards.push(this.makeShard(`shard_${Date.now()}_${i}`));
     }
   }
 
@@ -330,13 +413,26 @@ export class Match {
         if (distanceX < 24 && distanceY < 24) {
           shard.collected = true;
           player.score += 1;
-
-          if (player.score >= WINNING_SCORE) {
-            this.endMatch();
-          }
+          this.levelCollected += 1;
         }
       }
     }
+
+    if (this.levelCollected >= this.level.shardGoal) {
+      this.finishLevel();
+    }
+  }
+
+  finishLevel() {
+    if (this.intermissionUntil || this.phase !== "playing") return;
+
+    if (this.levelIndex >= LEVELS.length - 1) {
+      this.endMatch();
+      return;
+    }
+
+    this.frozenAt = Date.now();
+    this.intermissionUntil = Date.now() + INTERMISSION_MS;
   }
 
   getWinnerPlayer() {
@@ -374,13 +470,21 @@ export class Match {
     const winnerPlayer =
       this.phase === "ended" ? this.getWinnerPlayer() : null;
 
+    const clock = this.frozenAt || Date.now();
+
     return {
       type: "state_snapshot",
       tick: this.tick,
       phase: this.phase,
+      level: this.levelIndex + 1,
+      level_count: LEVELS.length,
+      level_name: this.level.name,
+      level_goal: this.level.shardGoal,
+      level_collected: Math.min(this.levelCollected, this.level.shardGoal),
+      level_complete: Boolean(this.intermissionUntil),
       time_left_ms: Math.max(
         0,
-        MATCH_DURATION_MS - (Date.now() - this.startedAt)
+        this.level.timeMs - (clock - this.startedAt)
       ),
       players: this.getPlayerSummaries(),
       active_events: this.activeEvents,
