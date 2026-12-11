@@ -1339,7 +1339,7 @@ function updateVotePanel() {
 
 
 const puColors = { speed: 0xffd23f, double: 0x4be37a, magnet: 0xb46bff, shield: 0x4db8ff };
-const puLabels = { speed: "Speed", double: "2x Points", magnet: "Magnet", shield: "Shield" };
+const puLabels = { speed: "Speed", double: "2x Points", magnet: "Magnet", shield: "Shield", freeze: "Frozen" };
 const puObjects = new Map();
 const puHud = document.createElement("div");
 puHud.style.cssText =

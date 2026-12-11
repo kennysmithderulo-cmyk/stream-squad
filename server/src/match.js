@@ -351,6 +351,10 @@ export class Match {
     if ((player.fx?.speed || 0) > Date.now()) {
       player.speedMultiplier = Math.max(player.speedMultiplier, 1.6);
     }
+
+    if ((player.fx?.freeze || 0) > Date.now()) {
+      player.speedMultiplier = 0;
+    }
   }
 
   getHazardWalls() {
@@ -504,6 +508,22 @@ export class Match {
         }
       }
     }
+  }
+
+  applyChatPower(command, targetName) {
+    if (this.phase !== "playing" || this.intermissionUntil) return false;
+    const want = String(targetName).toLowerCase();
+    const kind = { boost: "speed", shield: "shield", freeze: "freeze" }[command];
+    if (!kind) return false;
+    const ms = command === "freeze" ? 3000 : 8000;
+    for (const player of this.players.values()) {
+      if (String(player.name).toLowerCase() === want) {
+        player.fx = player.fx || {};
+        player.fx[kind] = Date.now() + ms;
+        return true;
+      }
+    }
+    return false;
   }
 
   getFxList() {

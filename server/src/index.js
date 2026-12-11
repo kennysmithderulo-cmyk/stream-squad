@@ -6,6 +6,7 @@ import { fileURLToPath } from "url";
 import { WebSocketServer, WebSocket } from "ws";
 import { createRoom } from "./room.js";
 import { createVote, addVote } from "./votes.js";
+const chatCooldowns = new Map();
 
 const PORT = process.env.PORT || 8080;
 const FIRST_VOTE_DELAY_MS = 10000;
@@ -183,6 +184,20 @@ function connectTwitch() {
         const msg = match[1].trim();
         const voteMatch = msg.match(/^!vote\s+([1-3])$/i);
         const voteNum = voteMatch ? Number(voteMatch[1]) : null;
+
+        const powerCmd = msg.match(/^!(boost|shield|freeze)\s+@?(\S+)$/i);
+        if (powerCmd) {
+          const uid = line.match(/user-id=(\d+)/)?.[1];
+          const nowMs = Date.now();
+          if (uid && nowMs - (chatCooldowns.get(uid) || 0) >= 30000) {
+            for (const room of rooms.values()) {
+              if (room.match.applyChatPower(powerCmd[1].toLowerCase(), powerCmd[2])) {
+                chatCooldowns.set(uid, nowMs);
+                break;
+              }
+            }
+          }
+        }
 
         if (voteNum) {
           for (const room of rooms.values()) {
