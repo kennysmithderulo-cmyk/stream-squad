@@ -94,6 +94,8 @@ export class Match {
     this.intermissionUntil = 0;
     this.frozenAt = 0;
     this.shards = [];
+    this.powerups = [];
+    this.nextPowerupAt = Date.now() + 4000;
 
     const shardCount = this.level.shardGoal + Math.floor(this.players.size / 3);
 
@@ -253,6 +255,7 @@ export class Match {
 
     this.updateVote();
     this.checkWallCollisions();
+    this.updatePowerups();
     this.checkShardCollisions();
 
     if (this.phase !== "playing" || this.intermissionUntil) return;
@@ -337,6 +340,14 @@ export class Match {
       if (event.id === "molasses") {
         player.speedMultiplier = 0.55;
       }
+    }
+
+    if ((player.fx?.shield || 0) > Date.now()) {
+      player.shielded = true;
+    }
+
+    if ((player.fx?.speed || 0) > Date.now()) {
+      player.speedMultiplier = Math.max(player.speedMultiplier, 1.6);
     }
   }
 
@@ -464,12 +475,57 @@ export class Match {
     }
   }
 
+  updatePowerups() {
+    if ((this.levelIndex ?? 0) < 4) return;
+    const now = Date.now();
+    this.powerups = (this.powerups || []).filter(
+      (p) => !p.collected && p.expires > now
+    );
+    if (this.intermissionUntil) return;
+    if (!this.nextPowerupAt) this.nextPowerupAt = now + 4000;
+
+    if (now >= this.nextPowerupAt && this.powerups.length < 2) {
+      const kinds = ["speed", "double", "magnet", "shield"];
+      const p = this.makeShard(`pu_${now}`);
+      p.kind = kinds[Math.floor(Math.random() * kinds.length)];
+      p.expires = now + 15000;
+      this.powerups.push(p);
+      this.nextPowerupAt = now + 6000 + Math.random() * 3000;
+    }
+
+    for (const player of this.players.values()) {
+      for (const p of this.powerups) {
+        if (p.collected) continue;
+        if (Math.abs(player.x - p.x) < 30 && Math.abs(player.y - p.y) < 30) {
+          p.collected = true;
+          player.fx = player.fx || {};
+          player.fx[p.kind] = now + 8000;
+        }
+      }
+    }
+  }
+
+  getFxList() {
+    const now = Date.now();
+    const out = [];
+    for (const player of this.players.values()) {
+      for (const [kind, until] of Object.entries(player.fx || {})) {
+        if (until > now) out.push({ name: player.name, kind, left: until - now });
+      }
+    }
+    return out;
+  }
+
   checkShardCollisions() {
     const has = (id) => this.activeEvents.some((event) => event.id === id);
     const reach = has("magnet") ? 70 : 24;
     const points = has("double_points") ? 2 : 1;
 
     for (const player of this.players.values()) {
+      const fx = player.fx || {};
+      const t = Date.now();
+      const reach = has("magnet") || fx.magnet > t ? 70 : 24;
+      const points = has("double_points") || fx.double > t ? 2 : 1;
       for (const shard of this.shards) {
         if (shard.collected) continue;
 
@@ -553,6 +609,8 @@ export class Match {
       active_events: this.activeEvents,
       current_vote: this.currentVote,
       shards: this.shards,
+      powerups: this.powerups || [],
+      fx_list: this.getFxList(),
       walls: this.getWalls(),
       leaderboard: this.getLeaderboard(),
       winner: winnerPlayer ? winnerPlayer.name : null

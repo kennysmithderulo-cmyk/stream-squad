@@ -881,6 +881,7 @@ function connect() {
 
       syncPlayers(message.players);
       syncShards(message.shards || []);
+      syncPowerups(message);
       syncWalls(message.walls || []);
 
       updateHud();
@@ -1334,3 +1335,49 @@ function updateVotePanel() {
     "background:radial-gradient(ellipse at center,rgba(0,0,0,0) 55%,rgba(10,10,30,0.45) 100%);";
   document.body.appendChild(vignette);
 }
+
+
+const puColors = { speed: 0xffd23f, double: 0x4be37a, magnet: 0xb46bff, shield: 0x4db8ff };
+const puLabels = { speed: "Speed", double: "2x Points", magnet: "Magnet", shield: "Shield" };
+const puObjects = new Map();
+const puHud = document.createElement("div");
+puHud.style.cssText =
+  "position:fixed;left:12px;bottom:12px;color:#fff;font:14px sans-serif;" +
+  "text-shadow:0 0 4px #000;pointer-events:none;z-index:5;white-space:pre";
+document.body.appendChild(puHud);
+
+function syncPowerups(msg) {
+  const list = msg.powerups || [];
+  const seen = new Set();
+  for (const p of list) {
+    seen.add(p.id);
+    if (puObjects.has(p.id)) continue;
+    const color = puColors[p.kind] || 0xffffff;
+    const mesh = new THREE.Mesh(
+      new THREE.TorusGeometry(14, 5, 12, 24),
+      new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.9 })
+    );
+    mesh.position.set(toX(p.x + 16), 22, toZ(p.y + 16));
+    scene.add(mesh);
+    puObjects.set(p.id, mesh);
+  }
+  for (const [id, mesh] of [...puObjects]) {
+    if (seen.has(id)) continue;
+    scene.remove(mesh);
+    mesh.geometry.dispose();
+    mesh.material.dispose();
+    puObjects.delete(id);
+  }
+  puHud.textContent = (msg.fx_list || [])
+    .map((f) => `${f.name}: ${puLabels[f.kind] || f.kind} ${Math.ceil(f.left / 1000)}s`)
+    .join("\n");
+}
+
+(function spinPowerups() {
+  const t = performance.now() / 1000;
+  for (const mesh of puObjects.values()) {
+    mesh.rotation.y = t * 3;
+    mesh.position.y = 22 + Math.sin(t * 2.5) * 4;
+  }
+  requestAnimationFrame(spinPowerups);
+})();
