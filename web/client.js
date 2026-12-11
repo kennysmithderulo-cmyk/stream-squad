@@ -865,6 +865,7 @@ function connect() {
       levelGoal = message.level_goal || 0;
       levelCollected = message.level_collected || 0;
       levelComplete = Boolean(message.level_complete);
+      showLevelResults(message);
       maxPlayers = message.max_players || maxPlayers;
 
       if (previousLevel !== null && level > previousLevel) {
@@ -1390,3 +1391,32 @@ function syncPowerups(msg) {
   }
   requestAnimationFrame(spinPowerups);
 })();
+
+
+const lvlCard = document.createElement("div");
+lvlCard.style.cssText =
+  "position:fixed;left:50%;top:18%;transform:translateX(-50%);display:none;" +
+  "background:rgba(10,14,30,0.88);color:#fff;font:16px sans-serif;padding:18px 28px;" +
+  "border-radius:14px;border:2px solid #ffd23f;text-align:center;z-index:20;" +
+  "pointer-events:none;min-width:240px";
+document.body.appendChild(lvlCard);
+
+function showLevelResults(msg) {
+  const results = msg.level_results || [];
+  if (!msg.level_complete || results.length === 0) {
+    lvlCard.style.display = "none";
+    return;
+  }
+  const medals = ["\uD83E\uDD47", "\uD83E\uDD48", "\uD83E\uDD49"];
+  lvlCard.innerHTML =
+    '<div style="font-size:26px;font-weight:700;margin-bottom:8px">Level complete!</div>' +
+    results
+      .map(
+        (r, i) =>
+          `<div>${medals[i] || ""} ${escapeHtml(r.name)} \u2014 ${r.shards} shards` +
+          (r.bonus ? ` <b style="color:#ffd23f">+${r.bonus}</b>` : "") +
+          "</div>"
+      )
+      .join("");
+  lvlCard.style.display = "block";
+}

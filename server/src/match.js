@@ -6,7 +6,7 @@ const PLAYER_SIZE = 32;
 const WALL_WIDTH = 28;
 const WALL_HEIGHT = 180;
 const HIT_COOLDOWN_MS = 1000;
-const INTERMISSION_MS = 3000;
+const INTERMISSION_MS = 6000;
 const BASE_SPEED = 260;
 const MAX_PLAYERS = 12;
 const INPUT_HOLD_MS = 120;
@@ -89,6 +89,8 @@ export class Match {
   startLevel(levelIndex) {
     this.levelIndex = levelIndex;
     this.levelCollected = 0;
+    this.levelResults = [];
+    for (const p of this.players.values()) p.levelShards = 0;
     this.startedAt = Date.now();
     this.levelStartedAt = Date.now();
     this.intermissionUntil = 0;
@@ -535,6 +537,7 @@ export class Match {
           shard.collected = true;
           player.score += points;
           this.levelCollected += 1;
+          player.levelShards = (player.levelShards || 0) + 1;
         }
       }
     }
@@ -548,6 +551,15 @@ export class Match {
     if (this.intermissionUntil || this.phase !== "playing") return;
 
     this.frozenAt = Date.now();
+    const ranked = [...this.players.values()]
+      .filter((p) => (p.levelShards || 0) > 0)
+      .sort((a, b) => b.levelShards - a.levelShards);
+    const bonuses = [3, 1];
+    this.levelResults = ranked.slice(0, 3).map((p, i) => {
+      const bonus = bonuses[i] || 0;
+      p.score += bonus;
+      return { name: p.name, shards: p.levelShards, bonus };
+    });
     this.intermissionUntil = Date.now() + INTERMISSION_MS;
   }
 
@@ -599,6 +611,7 @@ export class Match {
       level_goal: this.levelGoal,
       level_collected: Math.min(this.levelCollected, this.levelGoal),
       level_complete: Boolean(this.intermissionUntil),
+      level_results: this.intermissionUntil ? this.levelResults || [] : [],
       max_players: MAX_PLAYERS,
       time_left_ms: Math.max(
         0,
