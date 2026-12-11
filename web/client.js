@@ -168,19 +168,19 @@ let pixelRatio = LOW_QUALITY
 
 renderer.setPixelRatio(pixelRatio);
 
-const BG_NORMAL = new THREE.Color(0x07070f);
+const BG_NORMAL = new THREE.Color(0x2c3a5e);
 const BG_REVERSED = new THREE.Color(0x230a3c);
 
 const scene = new THREE.Scene();
 scene.background = BG_NORMAL.clone();
-scene.fog = new THREE.Fog(0x07070f, 1100, 2600);
+scene.fog = new THREE.Fog(0x2c3a5e, 1100, 2600);
 
 const camera = new THREE.PerspectiveCamera(45, 1, 10, 5000);
 const cameraBase = new THREE.Vector3(0, 900, 600);
 
-scene.add(new THREE.AmbientLight(0x8890ff, 0.75));
+scene.add(new THREE.AmbientLight(0xb0b8ff, 1.8));
 
-const sunLight = new THREE.DirectionalLight(0xffffff, 1.1);
+const sunLight = new THREE.DirectionalLight(0xffffff, 2.0);
 sunLight.position.set(-300, 700, 350);
 scene.add(sunLight);
 
@@ -191,15 +191,16 @@ scene.add(rimLight);
 const floor = new THREE.Mesh(
   new THREE.PlaneGeometry(WORLD_WIDTH, WORLD_HEIGHT),
   new THREE.MeshStandardMaterial({
-    color: 0x12122a,
+    color: 0x252a5a,
     roughness: 0.9,
     metalness: 0.1
   })
 );
 floor.rotation.x = -Math.PI / 2;
+floor.material = new THREE.MeshBasicMaterial({ color: 0x7ddfc3 });
 scene.add(floor);
 
-const grid = new THREE.GridHelper(WORLD_WIDTH, 32, 0x3b3b7a, 0x23234a);
+const grid = new THREE.GridHelper(WORLD_WIDTH, 32, 0x2f8f78, 0x4fb59c);
 grid.scale.z = WORLD_HEIGHT / WORLD_WIDTH;
 grid.position.y = 0.6;
 scene.add(grid);
@@ -217,7 +218,7 @@ function placeCamera() {
     (WORLD_WIDTH / 2 * 1.06) / (tangent * camera.aspect);
   const distanceForHeight = (WORLD_HEIGHT / 2 * 1.55) / tangent;
   const distance = Math.max(distanceForWidth, distanceForHeight);
-  const tilt = THREE.MathUtils.degToRad(58);
+  const tilt = THREE.MathUtils.degToRad(72);
 
   cameraBase.set(0, Math.sin(tilt) * distance, Math.cos(tilt) * distance);
 }
@@ -380,16 +381,16 @@ function updateParticles(delta) {
   particleGeometry.attributes.color.needsUpdate = true;
 }
 
-const YELLOW = new THREE.Color(0xfacc15);
+const YELLOW = new THREE.Color(0xffb000);
 const RED = new THREE.Color(0xef4444);
 
 /* ---------- scene objects ---------- */
 
 const cubeGeometry = new THREE.BoxGeometry(32, 32, 32);
 const shieldGeometry = new THREE.SphereGeometry(30, 16, 12);
-const shadowGeometry = new THREE.CircleGeometry(20, 16);
-const ringGeometry = new THREE.RingGeometry(23, 28, 28);
-const shardGeometry = new THREE.OctahedronGeometry(12);
+const shadowGeometry = new THREE.CircleGeometry(22, 16);
+const ringGeometry = new THREE.RingGeometry(26, 31, 28);
+const shardGeometry = new THREE.OctahedronGeometry(16);
 
 const playerObjects = new Map();
 const shardObjects = new Map();
@@ -415,12 +416,14 @@ function createPlayerObject(player) {
     new THREE.MeshStandardMaterial({
       color,
       emissive: color,
-      emissiveIntensity: 0.35,
+      emissiveIntensity: 2.0,
       roughness: 0.35,
       metalness: 0.2
     })
   );
-  body.position.y = 18;
+  body.position.y = 20;
+  body.scale.setScalar(1.2);
+  body.add(new THREE.LineSegments(new THREE.EdgesGeometry(cubeGeometry), new THREE.LineBasicMaterial({ color: 0x000000 })));
 
   const shield = new THREE.Mesh(
     shieldGeometry,
@@ -462,8 +465,8 @@ function createPlayerObject(player) {
   const label = new THREE.Sprite(
     new THREE.SpriteMaterial({ depthTest: false, transparent: true })
   );
-  label.scale.set(112, 28, 1);
-  label.position.y = 62;
+  label.scale.set(130, 32, 1);
+  label.position.y = 60;
   label.renderOrder = 10;
 
   group.add(body, shield, shadow, ring, label);
@@ -554,9 +557,9 @@ function createShardObject(shard) {
   const crystal = new THREE.Mesh(
     shardGeometry,
     new THREE.MeshStandardMaterial({
-      color: 0xfacc15,
-      emissive: 0xfacc15,
-      emissiveIntensity: 0.8,
+      color: 0xffb000,
+      emissive: 0xffb000,
+      emissiveIntensity: 3.0,
       roughness: 0.3,
       metalness: 0.4
     })
@@ -565,17 +568,19 @@ function createShardObject(shard) {
   const glow = new THREE.Sprite(
     new THREE.SpriteMaterial({
       map: glowTexture,
-      color: 0xfacc15,
+      color: 0xffb000,
       transparent: true,
-      opacity: 0.8,
+      opacity: 1,
       depthWrite: false,
       blending: THREE.AdditiveBlending
     })
   );
-  glow.scale.set(60, 60, 1);
+  glow.scale.set(55, 55, 1);
 
+  crystal.add(new THREE.LineSegments(new THREE.EdgesGeometry(shardGeometry), new THREE.LineBasicMaterial({ color: 0x000000 })));
   group.add(crystal, glow);
   group.position.set(toX(shard.x + 16), 20, toZ(shard.y + 16));
+  group.scale.setScalar(1.2);
   scene.add(group);
 
   return { group, crystal, glow, phase: Math.random() * 6 };
@@ -693,11 +698,11 @@ ui.style.cssText =
 
 const uiLevel = document.createElement("div");
 uiLevel.style.cssText =
-  "position:absolute;top:10px;left:12px;text-shadow:0 1px 3px #000;";
+  "position:absolute;top:46px;left:12px;text-shadow:0 1px 3px #000;";
 
 const uiBoard = document.createElement("div");
 uiBoard.style.cssText =
-  "position:absolute;top:10px;right:10px;min-width:150px;" +
+  "position:absolute;bottom:6px;left:8px;right:8px;display:flex;flex-wrap:wrap;gap:4px 14px;" +
   "background:rgba(0,0,0,0.55);border-radius:8px;padding:8px 10px;" +
   "font-size:13px;";
 
@@ -872,7 +877,7 @@ function connect() {
 }
 
 function celebrate() {
-  const colors = [0x4ade80, 0xfacc15, 0x38bdf8, 0xf472b6, 0xc084fc];
+  const colors = [0x4ade80, 0xffb000, 0x38bdf8, 0xf472b6, 0xc084fc];
 
   for (let i = 0; i < 8; i += 1) {
     const color = new THREE.Color(colors[i % colors.length]);
@@ -1168,7 +1173,7 @@ function frame(now) {
 
     object.body.rotation.y += delta * (moving ? 3.2 : 0.8);
     object.body.position.y =
-      18 + Math.sin(seconds * 3 + object.wobble) * 2;
+      20 + Math.sin(seconds * 3 + object.wobble) * 2;
 
     if (object.ring.visible) {
       object.ring.material.opacity = 0.6 + Math.sin(seconds * 5) * 0.25;
