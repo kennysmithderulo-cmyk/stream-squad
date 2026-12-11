@@ -103,8 +103,18 @@ function generateLevel(index) {
   };
 }
 
+export const TIME_SCALE = 1.5;
+
+const scaled = new Map();
+
 export function getLevel(index) {
-  if (index < LEVELS.length) return LEVELS[index];
-  if (!generated.has(index)) generated.set(index, generateLevel(index));
-  return generated.get(index);
+  if (!scaled.has(index)) {
+    let base = LEVELS[index];
+    if (!base) {
+      if (!generated.has(index)) generated.set(index, generateLevel(index));
+      base = generated.get(index);
+    }
+    scaled.set(index, { ...base, timeMs: Math.round(base.timeMs * TIME_SCALE) });
+  }
+  return scaled.get(index);
 }
