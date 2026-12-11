@@ -931,59 +931,6 @@ function updateHud() {
   updateVotePanel();
 }
 
-function updateVotePanel() {
-  let panel = document.getElementById("vote-panel");
-
-  if (!panel) {
-    panel = document.createElement("div");
-    panel.id = "vote-panel";
-    document.body.appendChild(panel);
-  }
-
-  if (!currentVote || currentVote.resolved) {
-    if (voteTimer) {
-      clearInterval(voteTimer);
-      voteTimer = null;
-    }
-
-    panel.style.display = "none";
-    return;
-  }
-
-  panel.style.display = "block";
-
-  const secondsLeft = Math.max(
-    0,
-    Math.ceil((currentVote.ends_at - Date.now()) / 1000)
-  );
-
-  let html = `<div class="vote-timer">Vote ends in ${secondsLeft}s</div>`;
-
-  currentVote.options.forEach((option, index) => {
-    const count = currentVote.tally[option.id] || 0;
-
-    html += `
-      <button class="vote-button" data-option="${option.id}">
-        ${index + 1}. ${option.label} (${count})
-      </button>
-    `;
-  });
-
-  panel.innerHTML = html;
-
-  for (const button of panel.querySelectorAll(".vote-button")) {
-    button.onclick = () => {
-      unlockAudio();
-
-      socket.send(JSON.stringify({
-        type: "cast_vote",
-        room_id: ROOM_ID,
-        option_id: button.dataset.option
-      }));
-    };
-  }
-}
-
 function showVoteWinner(winnerId) {
   const panel = document.getElementById("vote-panel");
 
@@ -1217,3 +1164,137 @@ setupControls();
 connect();
 requestAnimationFrame(frame);
 setInterval(sendInput, INPUT_INTERVAL_MS);
+
+/* ---------- stream features ---------- */
+
+const EVENT_LABELS = {
+  speed_boost: "\u26A1 Speed Boost",
+  reverse_controls: "\uD83D\uDD04 Reversed Controls",
+  moving_walls: "\uD83E\uDDF1 Moving Walls",
+  extra_shards: "\uD83D\uDC8E Extra Shards",
+  shield: "\uD83D\uDEE1 Shield"
+};
+
+const uiEvents = document.createElement("div");
+uiEvents.style.cssText =
+  "position:absolute;top:46px;right:10px;display:flex;" +
+  "flex-direction:column;align-items:flex-end;gap:6px;";
+ui.appendChild(uiEvents);
+
+setInterval(() => {
+  const now = Date.now();
+  let eventHtml = "";
+
+  for (const event of activeEvents) {
+    const left = Math.min(60, Math.max(0, Math.ceil((event.ends_at - now) / 1000)));
+    const label = EVENT_LABELS[event.id] || event.id;
+
+    eventHtml +=
+      `<div style="background:rgba(0,0,0,0.7);border:2px solid #ffb000;` +
+      `border-radius:10px;padding:5px 10px;font-weight:700;font-size:14px">` +
+      `${escapeHtml(label)} \u00B7 ${left}s</div>`;
+  }
+
+  uiEvents.innerHTML = eventHtml;
+
+  const panel = document.getElementById("vote-panel");
+
+  if (!panel || !currentVote || currentVote.resolved) return;
+
+  let total = 0;
+
+  for (const option of currentVote.options) {
+    total += currentVote.tally[option.id] || 0;
+  }
+
+  for (const button of panel.querySelectorAll(".vote-button")) {
+    if (button.classList.contains("vote-winner")) continue;
+
+    const count = currentVote.tally[button.dataset.option] || 0;
+    const percent = total ? Math.round((count / total) * 100) : 0;
+
+    button.style.background =
+      `linear-gradient(90deg, #4b4bff ${percent}%, #2b2b45 ${percent}%)`;
+  }
+
+}, 250);
+
+
+function updateVotePanel() {
+  let panel = document.getElementById("vote-panel");
+
+  if (!panel) {
+    panel = document.createElement("div");
+    panel.id = "vote-panel";
+    document.body.appendChild(panel);
+  }
+
+  if (!currentVote || currentVote.resolved) {
+    if (voteTimer) {
+      clearInterval(voteTimer);
+      voteTimer = null;
+    }
+
+    panel.style.display = "none";
+    panel.dataset.sig = "";
+    return;
+  }
+
+  panel.style.display = "block";
+
+  const signature =
+    currentVote.options.map((option) => option.id).join("|") +
+    currentVote.ends_at;
+
+  if (panel.dataset.sig !== signature) {
+    panel.dataset.sig = signature;
+    panel.innerHTML = '<div class="vote-timer"></div>';
+
+    for (const option of currentVote.options) {
+      const button = document.createElement("button");
+
+      button.className = "vote-button";
+      button.dataset.option = option.id;
+      button.onclick = () => {
+        unlockAudio();
+
+        socket.send(JSON.stringify({
+          type: "cast_vote",
+          room_id: ROOM_ID,
+          option_id: option.id
+        }));
+      };
+
+      panel.appendChild(button);
+    }
+  }
+
+  if (panel.querySelector(".vote-winner")) return;
+
+  const secondsLeft = Math.max(
+    0,
+    Math.ceil((currentVote.ends_at - Date.now()) / 1000)
+  );
+
+  const timer = panel.querySelector(".vote-timer");
+  const timerText = `Vote ends in ${secondsLeft}s`;
+
+  if (timer && timer.textContent !== timerText) {
+    timer.textContent = timerText;
+  }
+
+  currentVote.options.forEach((option, index) => {
+    const button = panel.querySelector(
+      `.vote-button[data-option="${option.id}"]`
+    );
+
+    if (!button) return;
+
+    const count = currentVote.tally[option.id] || 0;
+    const text = `${index + 1}. ${option.label} (${count})`;
+
+    if (button.textContent !== text) {
+      button.textContent = text;
+    }
+  });
+}
