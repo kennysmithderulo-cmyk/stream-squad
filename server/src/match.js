@@ -400,7 +400,6 @@ export class Match {
 
       for (const wall of walls) {
         if (overlaps(player.x, player.y, wall)) {
-          player.score = Math.max(0, player.score - 1);
           player.x = player.spawnX;
           player.y = player.spawnY;
           player.hitUntil = now + HIT_COOLDOWN_MS;

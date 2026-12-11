@@ -1353,10 +1353,16 @@ function syncPowerups(msg) {
     seen.add(p.id);
     if (puObjects.has(p.id)) continue;
     const color = puColors[p.kind] || 0xffffff;
-    const mesh = new THREE.Mesh(
-      new THREE.TorusGeometry(14, 5, 12, 24),
-      new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.9 })
+    const mesh = new THREE.Group();
+    const mat = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 1.8 });
+    mesh.add(new THREE.Mesh(new THREE.TorusGeometry(24, 7, 14, 32), mat));
+    mesh.add(new THREE.Mesh(new THREE.SphereGeometry(10, 16, 12), mat));
+    const beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(7, 7, 140, 16, 1, true),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.35, side: THREE.DoubleSide })
     );
+    beam.position.y = 70;
+    mesh.add(beam);
     mesh.position.set(toX(p.x + 16), 22, toZ(p.y + 16));
     scene.add(mesh);
     puObjects.set(p.id, mesh);
@@ -1364,8 +1370,10 @@ function syncPowerups(msg) {
   for (const [id, mesh] of [...puObjects]) {
     if (seen.has(id)) continue;
     scene.remove(mesh);
-    mesh.geometry.dispose();
-    mesh.material.dispose();
+    mesh.traverse((o) => {
+      if (o.geometry) o.geometry.dispose();
+      if (o.material) o.material.dispose();
+    });
     puObjects.delete(id);
   }
   puHud.textContent = (msg.fx_list || [])
@@ -1377,6 +1385,7 @@ function syncPowerups(msg) {
   const t = performance.now() / 1000;
   for (const mesh of puObjects.values()) {
     mesh.rotation.y = t * 3;
+    mesh.scale.setScalar(1 + 0.12 * Math.sin(t * 5));
     mesh.position.y = 22 + Math.sin(t * 2.5) * 4;
   }
   requestAnimationFrame(spinPowerups);
