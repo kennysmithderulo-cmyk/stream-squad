@@ -1168,6 +1168,9 @@ setInterval(sendInput, INPUT_INTERVAL_MS);
 /* ---------- stream features ---------- */
 
 const EVENT_LABELS = {
+  double_points: "\u2728 Double Points",
+  magnet: "\uD83E\uDDF2 Magnet",
+  molasses: "\uD83D\uDC0C Molasses",
   speed_boost: "\u26A1 Speed Boost",
   reverse_controls: "\uD83D\uDD04 Reversed Controls",
   moving_walls: "\uD83E\uDDF1 Moving Walls",

@@ -333,6 +333,10 @@ export class Match {
       if (event.id === "shield") {
         player.shielded = true;
       }
+
+      if (event.id === "molasses") {
+        player.speedMultiplier = 0.55;
+      }
     }
   }
 
@@ -435,7 +439,10 @@ export class Match {
       reverse_controls: 8000,
       moving_walls: 12000,
       extra_shards: 0,
-      shield: 10000
+      shield: 10000,
+      double_points: 10000,
+      magnet: 10000,
+      molasses: 10000
     };
 
     const now = Date.now();
@@ -458,6 +465,10 @@ export class Match {
   }
 
   checkShardCollisions() {
+    const has = (id) => this.activeEvents.some((event) => event.id === id);
+    const reach = has("magnet") ? 70 : 24;
+    const points = has("double_points") ? 2 : 1;
+
     for (const player of this.players.values()) {
       for (const shard of this.shards) {
         if (shard.collected) continue;
@@ -465,9 +476,9 @@ export class Match {
         const distanceX = Math.abs(player.x - shard.x);
         const distanceY = Math.abs(player.y - shard.y);
 
-        if (distanceX < 24 && distanceY < 24) {
+        if (distanceX < reach && distanceY < reach) {
           shard.collected = true;
-          player.score += 1;
+          player.score += points;
           this.levelCollected += 1;
         }
       }

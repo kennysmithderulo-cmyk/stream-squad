@@ -23,6 +23,21 @@ export const VOTE_EVENTS = [
     id: "shield",
     label: "Shield",
     duration_ms: 10000
+  },
+  {
+    id: "double_points",
+    label: "Double Points",
+    duration_ms: 10000
+  },
+  {
+    id: "magnet",
+    label: "Magnet",
+    duration_ms: 10000
+  },
+  {
+    id: "molasses",
+    label: "Molasses",
+    duration_ms: 10000
   }
 ];
 
