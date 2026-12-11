@@ -54,10 +54,28 @@
     .option.winner .bar {
       background: #2ecc71;
     }
+
+    #hud {
+      position: fixed;
+      top: 56px;
+      left: 12px;
+      width: 260px;
+      background: rgba(0, 0, 0, 0.55);
+      border-radius: 10px;
+      padding: 10px 12px;
+      display: none;
+      text-shadow: 0 1px 3px black;
+    }
+    #hud .lvl { font-weight: 700; font-size: 18px; }
+    #hud .goal { font-size: 13px; color: #facc15; margin: 3px 0 6px; }
+    #hud .prog { height: 6px; background: rgba(255,255,255,0.2); border-radius: 3px; overflow: hidden; }
+    #hud .prog div { height: 100%; width: 0%; background: #facc15; }
+    #hud .row { display: flex; justify-content: space-between; font-size: 15px; margin-top: 4px; }
   </style>
 </head>
 <body>
   <div id="events"></div>
+  <div id="hud"></div>
   <div id="vote">
     <div id="vote-title"></div>
     <div id="options"></div>
@@ -68,6 +86,7 @@
     const ROOM_ID = "room_001";
 
     const eventsEl = document.getElementById("events");
+    const hudEl = document.getElementById("hud");
     const voteEl = document.getElementById("vote");
     const titleEl = document.getElementById("vote-title");
     const optionsEl = document.getElementById("options");
@@ -111,6 +130,32 @@
       });
     }
 
+    function updateHud(message) {
+      const players = message.players || [];
+      if (!players.length && !message.level_goal) {
+        hudEl.style.display = "none";
+        return;
+      }
+      const goal = message.level_goal || 0;
+      const got = message.level_collected || 0;
+      const pct = goal ? Math.min(100, Math.round((got / goal) * 100)) : 0;
+      const rows = [...players]
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 5)
+        .map((pl) => `<div class="row"><span>${esc(pl.name)}</span><span>${pl.score}</span></div>`)
+        .join("");
+      hudEl.innerHTML =
+        `<div class="lvl">Level ${message.level || 1}/${message.level_count || 1}: ${esc(message.level_name || "")}</div>` +
+        `<div class="goal">Shards ${got}/${goal}</div>` +
+        `<div class="prog"><div style="width:${pct}%"></div></div>` + rows;
+      hudEl.style.display = "block";
+    }
+
+    function esc(t) {
+      return String(t ?? "").replace(/[&<>"']/g, (c) =>
+        ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+
     function connect() {
       const socket = new WebSocket(SERVER_URL);
 
@@ -126,6 +171,7 @@
 
         if (message.type === "state_snapshot") {
           const names = message.active_events.map((item) => item.id);
+          updateHud(message);
 
           eventsEl.textContent = names.length
             ? `Active: ${names.join(", ")}`
