@@ -1,30 +1,33 @@
+import * as THREE from "three";
+
+window.__squadLoaded = true;
+
 const SERVER_URL = `${window.location.protocol === "https:" ? "wss" : "ws"}://${window.location.host}`;
 const ROOM_ID = "room_001";
 const WORLD_WIDTH = 1280;
 const WORLD_HEIGHT = 720;
 const INPUT_INTERVAL_MS = 50;
+const LOW_QUALITY =
+  new URLSearchParams(window.location.search).get("q") === "low";
 
 const canvas = document.getElementById("game");
-const context = canvas.getContext("2d");
 const hud = document.getElementById("hud");
 
 let socket;
 let myPlayerId = null;
 let roomFull = false;
-let players = {};
 let activeEvents = [];
 let previousEventIds = [];
 let currentVote = null;
 let lastVoteOptions = [];
 let voteTimer = null;
-let shards = [];
-let walls = [];
 let leaderboard = [];
 let winner = null;
 let timeLeft = 0;
 let heldActions = [];
 let previousTotalScore = null;
 let audioContext = null;
+let latestPlayers = [];
 
 let level = 1;
 let levelCount = 1;
@@ -32,6 +35,7 @@ let levelName = "";
 let levelGoal = 0;
 let levelCollected = 0;
 let levelComplete = false;
+let previousLevelComplete = false;
 let maxPlayers = 12;
 let previousLevel = null;
 
@@ -43,6 +47,21 @@ let joystickCenterX = 0;
 let joystickCenterY = 0;
 let joystickX = 0;
 let joystickY = 0;
+
+/* ---------- helpers ---------- */
+
+const toX = (x) => x - WORLD_WIDTH / 2;
+const toZ = (y) => y - WORLD_HEIGHT / 2;
+
+function escapeHtml(text) {
+  return String(text).replace(/[&<>"']/g, (char) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;"
+  })[char]);
+}
 
 function getPlayerName() {
   let name = localStorage.getItem("playerName");
@@ -58,6 +77,8 @@ function getPlayerName() {
 
   return name;
 }
+
+/* ---------- audio ---------- */
 
 function unlockAudio() {
   if (!audioContext) {
@@ -120,8 +141,8 @@ function soundLevelUp() {
   playTone(1047, 0.3, "triangle", 0.1, 0.3);
 }
 
-function checkScoreSounds() {
-  const me = players[myPlayerId];
+function checkScoreSounds(players) {
+  const me = players.find((player) => player.id === myPlayerId);
 
   if (!me) return;
 
@@ -132,6 +153,633 @@ function checkScoreSounds() {
 
   previousTotalScore = me.score;
 }
+
+/* ---------- three.js scene ---------- */
+
+const renderer = new THREE.WebGLRenderer({
+  canvas,
+  antialias: !LOW_QUALITY,
+  powerPreference: "high-performance"
+});
+
+let pixelRatio = LOW_QUALITY
+  ? 1
+  : Math.min(window.devicePixelRatio || 1, 1.5);
+
+renderer.setPixelRatio(pixelRatio);
+
+const BG_NORMAL = new THREE.Color(0x07070f);
+const BG_REVERSED = new THREE.Color(0x230a3c);
+
+const scene = new THREE.Scene();
+scene.background = BG_NORMAL.clone();
+scene.fog = new THREE.Fog(0x07070f, 1100, 2600);
+
+const camera = new THREE.PerspectiveCamera(45, 1, 10, 5000);
+const cameraBase = new THREE.Vector3(0, 900, 600);
+
+scene.add(new THREE.AmbientLight(0x8890ff, 0.75));
+
+const sunLight = new THREE.DirectionalLight(0xffffff, 1.1);
+sunLight.position.set(-300, 700, 350);
+scene.add(sunLight);
+
+const rimLight = new THREE.DirectionalLight(0x8b5cf6, 0.55);
+rimLight.position.set(400, 300, -500);
+scene.add(rimLight);
+
+const floor = new THREE.Mesh(
+  new THREE.PlaneGeometry(WORLD_WIDTH, WORLD_HEIGHT),
+  new THREE.MeshStandardMaterial({
+    color: 0x12122a,
+    roughness: 0.9,
+    metalness: 0.1
+  })
+);
+floor.rotation.x = -Math.PI / 2;
+scene.add(floor);
+
+const grid = new THREE.GridHelper(WORLD_WIDTH, 32, 0x3b3b7a, 0x23234a);
+grid.scale.z = WORLD_HEIGHT / WORLD_WIDTH;
+grid.position.y = 0.6;
+scene.add(grid);
+
+const border = new THREE.LineSegments(
+  new THREE.EdgesGeometry(new THREE.BoxGeometry(WORLD_WIDTH, 30, WORLD_HEIGHT)),
+  new THREE.LineBasicMaterial({ color: 0x6366f1 })
+);
+border.position.y = 15;
+scene.add(border);
+
+function placeCamera() {
+  const tangent = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  const distanceForWidth =
+    (WORLD_WIDTH / 2 * 1.06) / (tangent * camera.aspect);
+  const distanceForHeight = (WORLD_HEIGHT / 2 * 1.55) / tangent;
+  const distance = Math.max(distanceForWidth, distanceForHeight);
+  const tilt = THREE.MathUtils.degToRad(58);
+
+  cameraBase.set(0, Math.sin(tilt) * distance, Math.cos(tilt) * distance);
+}
+
+function resize() {
+  const width = window.innerWidth;
+  const height = Math.floor(window.innerHeight * 0.7);
+
+  renderer.setSize(width, height, false);
+  camera.aspect = width / height;
+  camera.updateProjectionMatrix();
+  placeCamera();
+}
+
+window.addEventListener("resize", resize);
+resize();
+
+/* ---------- textures ---------- */
+
+function makeGlowTexture() {
+  const glowCanvas = document.createElement("canvas");
+  glowCanvas.width = 64;
+  glowCanvas.height = 64;
+
+  const glowContext = glowCanvas.getContext("2d");
+  const gradient = glowContext.createRadialGradient(32, 32, 0, 32, 32, 32);
+
+  gradient.addColorStop(0, "rgba(255,255,255,1)");
+  gradient.addColorStop(0.35, "rgba(255,255,255,0.5)");
+  gradient.addColorStop(1, "rgba(255,255,255,0)");
+
+  glowContext.fillStyle = gradient;
+  glowContext.fillRect(0, 0, 64, 64);
+
+  const texture = new THREE.CanvasTexture(glowCanvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+function makeLabelTexture(text, isMe) {
+  const labelCanvas = document.createElement("canvas");
+  labelCanvas.width = 256;
+  labelCanvas.height = 64;
+
+  const labelContext = labelCanvas.getContext("2d");
+
+  labelContext.font = "bold 30px sans-serif";
+  labelContext.textAlign = "center";
+  labelContext.lineWidth = 6;
+  labelContext.strokeStyle = "rgba(0,0,0,0.85)";
+  labelContext.strokeText(text, 128, 42);
+  labelContext.fillStyle = isMe ? "#facc15" : "#ffffff";
+  labelContext.fillText(text, 128, 42);
+
+  const texture = new THREE.CanvasTexture(labelCanvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+const glowTexture = makeGlowTexture();
+
+/* ---------- particles ---------- */
+
+const MAX_PARTICLES = LOW_QUALITY ? 150 : 400;
+const particlePositions = new Float32Array(MAX_PARTICLES * 3);
+const particleColors = new Float32Array(MAX_PARTICLES * 3);
+const particleBase = new Float32Array(MAX_PARTICLES * 3);
+const particleVelocity = new Float32Array(MAX_PARTICLES * 3);
+const particleLife = new Float32Array(MAX_PARTICLES);
+const particleMaxLife = new Float32Array(MAX_PARTICLES);
+let particleNext = 0;
+
+const particleGeometry = new THREE.BufferGeometry();
+particleGeometry.setAttribute(
+  "position",
+  new THREE.BufferAttribute(particlePositions, 3)
+);
+particleGeometry.setAttribute(
+  "color",
+  new THREE.BufferAttribute(particleColors, 3)
+);
+
+const particles = new THREE.Points(
+  particleGeometry,
+  new THREE.PointsMaterial({
+    size: 16,
+    map: glowTexture,
+    vertexColors: true,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending
+  })
+);
+particles.frustumCulled = false;
+scene.add(particles);
+
+function emitParticle(x, y, z, color, speed, life) {
+  const index = particleNext;
+  particleNext = (particleNext + 1) % MAX_PARTICLES;
+
+  const angle = Math.random() * Math.PI * 2;
+  const spread = Math.random() * speed;
+  const base = index * 3;
+
+  particlePositions[base] = x;
+  particlePositions[base + 1] = y;
+  particlePositions[base + 2] = z;
+
+  particleVelocity[base] = Math.cos(angle) * spread;
+  particleVelocity[base + 1] = 40 + Math.random() * speed;
+  particleVelocity[base + 2] = Math.sin(angle) * spread;
+
+  particleBase[base] = color.r;
+  particleBase[base + 1] = color.g;
+  particleBase[base + 2] = color.b;
+
+  particleLife[index] = life;
+  particleMaxLife[index] = life;
+}
+
+function burst(x, y, z, color, count, speed) {
+  const total = LOW_QUALITY ? Math.ceil(count / 2) : count;
+
+  for (let i = 0; i < total; i += 1) {
+    emitParticle(x, y, z, color, speed, 0.5 + Math.random() * 0.5);
+  }
+}
+
+function updateParticles(delta) {
+  for (let i = 0; i < MAX_PARTICLES; i += 1) {
+    const base = i * 3;
+
+    if (particleLife[i] <= 0) {
+      particleColors[base] = 0;
+      particleColors[base + 1] = 0;
+      particleColors[base + 2] = 0;
+      continue;
+    }
+
+    particleLife[i] -= delta;
+    particleVelocity[base + 1] -= 260 * delta;
+
+    particlePositions[base] += particleVelocity[base] * delta;
+    particlePositions[base + 1] += particleVelocity[base + 1] * delta;
+    particlePositions[base + 2] += particleVelocity[base + 2] * delta;
+
+    if (particlePositions[base + 1] < 2) {
+      particlePositions[base + 1] = 2;
+      particleVelocity[base + 1] *= -0.3;
+    }
+
+    const fade = Math.max(0, particleLife[i] / particleMaxLife[i]);
+
+    particleColors[base] = particleBase[base] * fade;
+    particleColors[base + 1] = particleBase[base + 1] * fade;
+    particleColors[base + 2] = particleBase[base + 2] * fade;
+  }
+
+  particleGeometry.attributes.position.needsUpdate = true;
+  particleGeometry.attributes.color.needsUpdate = true;
+}
+
+const YELLOW = new THREE.Color(0xfacc15);
+const RED = new THREE.Color(0xef4444);
+
+/* ---------- scene objects ---------- */
+
+const cubeGeometry = new THREE.BoxGeometry(32, 32, 32);
+const shieldGeometry = new THREE.SphereGeometry(30, 16, 12);
+const shadowGeometry = new THREE.CircleGeometry(20, 16);
+const ringGeometry = new THREE.RingGeometry(23, 28, 28);
+const shardGeometry = new THREE.OctahedronGeometry(12);
+
+const playerObjects = new Map();
+const shardObjects = new Map();
+const wallObjects = new Map();
+
+function setLabel(object, name, isMe) {
+  if (object.label.material.map) {
+    object.label.material.map.dispose();
+  }
+
+  object.label.material.map = makeLabelTexture(name, isMe);
+  object.label.material.needsUpdate = true;
+  object.name = name;
+  object.isMe = isMe;
+}
+
+function createPlayerObject(player) {
+  const group = new THREE.Group();
+  const color = new THREE.Color(player.color || "#38bdf8");
+
+  const body = new THREE.Mesh(
+    cubeGeometry,
+    new THREE.MeshStandardMaterial({
+      color,
+      emissive: color,
+      emissiveIntensity: 0.35,
+      roughness: 0.35,
+      metalness: 0.2
+    })
+  );
+  body.position.y = 18;
+
+  const shield = new THREE.Mesh(
+    shieldGeometry,
+    new THREE.MeshBasicMaterial({
+      color: 0xa78bfa,
+      transparent: true,
+      opacity: 0.35,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending
+    })
+  );
+  shield.position.y = 18;
+  shield.visible = false;
+
+  const shadow = new THREE.Mesh(
+    shadowGeometry,
+    new THREE.MeshBasicMaterial({
+      color: 0x000000,
+      transparent: true,
+      opacity: 0.4
+    })
+  );
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = 0.8;
+
+  const ring = new THREE.Mesh(
+    ringGeometry,
+    new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide
+    })
+  );
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 1;
+  ring.visible = false;
+
+  const label = new THREE.Sprite(
+    new THREE.SpriteMaterial({ depthTest: false, transparent: true })
+  );
+  label.scale.set(112, 28, 1);
+  label.position.y = 62;
+  label.renderOrder = 10;
+
+  group.add(body, shield, shadow, ring, label);
+  scene.add(group);
+
+  const object = {
+    group,
+    body,
+    shield,
+    ring,
+    label,
+    color,
+    name: null,
+    isMe: false,
+    targetX: 0,
+    targetZ: 0,
+    prevScore: player.score,
+    wobble: Math.random() * 6
+  };
+
+  setLabel(object, player.name || player.id, false);
+
+  return object;
+}
+
+function removePlayerObject(object) {
+  scene.remove(object.group);
+  object.body.material.dispose();
+  object.shield.material.dispose();
+  object.ring.material.dispose();
+  object.label.material.map.dispose();
+  object.label.material.dispose();
+}
+
+function syncPlayers(list) {
+  const seen = new Set();
+
+  for (const player of list) {
+    seen.add(player.id);
+
+    let object = playerObjects.get(player.id);
+
+    if (!object) {
+      object = createPlayerObject(player);
+      object.group.position.set(toX(player.x + 16), 0, toZ(player.y + 16));
+      playerObjects.set(player.id, object);
+    }
+
+    const isMe = player.id === myPlayerId;
+
+    object.targetX = toX(player.x + 16);
+    object.targetZ = toZ(player.y + 16);
+
+    if (object.name !== player.name || object.isMe !== isMe) {
+      setLabel(object, player.name || player.id, isMe);
+    }
+
+    object.ring.visible = isMe;
+    object.shield.visible = Boolean(player.shielded);
+
+    const change = player.score - object.prevScore;
+    const position = object.group.position;
+
+    if (change > 0) {
+      burst(position.x, 24, position.z, object.color, 14, 120);
+    }
+
+    if (change === -1) {
+      burst(position.x, 24, position.z, RED, 22, 180);
+
+      if (isMe) shake = 1;
+    }
+
+    object.prevScore = player.score;
+  }
+
+  for (const [id, object] of playerObjects) {
+    if (!seen.has(id)) {
+      removePlayerObject(object);
+      playerObjects.delete(id);
+    }
+  }
+}
+
+function createShardObject(shard) {
+  const group = new THREE.Group();
+
+  const crystal = new THREE.Mesh(
+    shardGeometry,
+    new THREE.MeshStandardMaterial({
+      color: 0xfacc15,
+      emissive: 0xfacc15,
+      emissiveIntensity: 0.8,
+      roughness: 0.3,
+      metalness: 0.4
+    })
+  );
+
+  const glow = new THREE.Sprite(
+    new THREE.SpriteMaterial({
+      map: glowTexture,
+      color: 0xfacc15,
+      transparent: true,
+      opacity: 0.8,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending
+    })
+  );
+  glow.scale.set(60, 60, 1);
+
+  group.add(crystal, glow);
+  group.position.set(toX(shard.x + 16), 20, toZ(shard.y + 16));
+  scene.add(group);
+
+  return { group, crystal, glow, phase: Math.random() * 6 };
+}
+
+function removeShardObject(id) {
+  const object = shardObjects.get(id);
+
+  if (!object) return;
+
+  scene.remove(object.group);
+  object.crystal.material.dispose();
+  object.glow.material.dispose();
+  shardObjects.delete(id);
+}
+
+function syncShards(list) {
+  const seen = new Set();
+
+  for (const shard of list) {
+    seen.add(shard.id);
+
+    const object = shardObjects.get(shard.id);
+
+    if (shard.collected) {
+      if (object) {
+        burst(object.group.position.x, 20, object.group.position.z, YELLOW, 16, 150);
+        removeShardObject(shard.id);
+      }
+
+      continue;
+    }
+
+    if (!object) {
+      shardObjects.set(shard.id, createShardObject(shard));
+    }
+  }
+
+  for (const id of [...shardObjects.keys()]) {
+    if (!seen.has(id)) removeShardObject(id);
+  }
+}
+
+function createWallObject(wall) {
+  const isSolid = wall.kind === "solid";
+  const height = isSolid ? 50 : 40;
+  const geometry = new THREE.BoxGeometry(wall.w, height, wall.h);
+
+  const material = new THREE.MeshStandardMaterial({
+    color: isSolid ? 0x475569 : 0xef4444,
+    emissive: isSolid ? 0x1e293b : 0xef4444,
+    emissiveIntensity: isSolid ? 0.4 : 0.9,
+    roughness: 0.5,
+    metalness: 0.3
+  });
+
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.position.set(
+    toX(wall.x + wall.w / 2),
+    height / 2,
+    toZ(wall.y + wall.h / 2)
+  );
+
+  scene.add(mesh);
+
+  return {
+    mesh,
+    geometry,
+    material,
+    isSolid,
+    targetX: mesh.position.x,
+    targetZ: mesh.position.z
+  };
+}
+
+function removeWallObject(id) {
+  const object = wallObjects.get(id);
+
+  if (!object) return;
+
+  scene.remove(object.mesh);
+  object.geometry.dispose();
+  object.material.dispose();
+  wallObjects.delete(id);
+}
+
+function syncWalls(list) {
+  const seen = new Set();
+
+  for (const wall of list) {
+    seen.add(wall.id);
+
+    let object = wallObjects.get(wall.id);
+
+    if (!object) {
+      object = createWallObject(wall);
+      wallObjects.set(wall.id, object);
+    }
+
+    object.targetX = toX(wall.x + wall.w / 2);
+    object.targetZ = toZ(wall.y + wall.h / 2);
+  }
+
+  for (const id of [...wallObjects.keys()]) {
+    if (!seen.has(id)) removeWallObject(id);
+  }
+}
+
+/* ---------- html overlay ---------- */
+
+const ui = document.createElement("div");
+ui.style.cssText =
+  "position:fixed;top:0;left:0;width:100vw;height:70vh;" +
+  "pointer-events:none;font-family:sans-serif;color:white;";
+
+const uiLevel = document.createElement("div");
+uiLevel.style.cssText =
+  "position:absolute;top:10px;left:12px;text-shadow:0 1px 3px #000;";
+
+const uiBoard = document.createElement("div");
+uiBoard.style.cssText =
+  "position:absolute;top:10px;right:10px;min-width:150px;" +
+  "background:rgba(0,0,0,0.55);border-radius:8px;padding:8px 10px;" +
+  "font-size:13px;";
+
+const uiBanner = document.createElement("div");
+uiBanner.style.cssText =
+  "position:absolute;left:0;right:0;top:40%;display:none;" +
+  "justify-content:center;font-size:36px;font-weight:700;" +
+  "color:#4ade80;text-shadow:0 2px 8px #000;";
+uiBanner.textContent = "Level complete!";
+
+const uiWinner = document.createElement("div");
+uiWinner.style.cssText =
+  "position:absolute;inset:0;display:none;flex-direction:column;" +
+  "align-items:center;justify-content:center;" +
+  "background:rgba(0,0,0,0.75);text-align:center;";
+
+ui.append(uiLevel, uiBoard, uiBanner, uiWinner);
+document.body.appendChild(ui);
+
+function renderUi() {
+  const percent = levelGoal
+    ? Math.round((levelCollected / levelGoal) * 100)
+    : 0;
+
+  uiLevel.innerHTML =
+    `<div style="font-weight:700;font-size:18px">Level ${level}/${levelCount}: ${escapeHtml(levelName)}</div>` +
+    `<div style="margin-top:6px;width:170px;height:8px;background:rgba(255,255,255,0.18);border-radius:4px">` +
+    `<div style="width:${percent}%;height:100%;background:#facc15;border-radius:4px"></div></div>` +
+    `<div style="font-size:13px;margin-top:3px;color:#facc15">Shards ${levelCollected}/${levelGoal}</div>`;
+
+  const sorted = [...latestPlayers].sort((a, b) => b.score - a.score);
+
+  let boardHtml =
+    `<div style="font-weight:700;margin-bottom:4px">Players ${sorted.length}/${maxPlayers}</div>`;
+
+  for (const player of sorted.slice(0, 8)) {
+    const nameColor = player.id === myPlayerId ? "#facc15" : "white";
+
+    boardHtml +=
+      `<div style="display:flex;justify-content:space-between;gap:10px;color:${nameColor}">` +
+      `<span><span style="display:inline-block;width:10px;height:10px;background:${escapeHtml(player.color || "#38bdf8")};margin-right:6px"></span>${escapeHtml(player.name)}</span>` +
+      `<span>${player.score}</span></div>`;
+  }
+
+  uiBoard.innerHTML = boardHtml;
+  uiBanner.style.display = levelComplete ? "flex" : "none";
+
+  if (winner) {
+    let winnerHtml =
+      `<div style="font-size:40px;font-weight:700">${escapeHtml(winner)} wins!</div>` +
+      `<div style="font-size:20px;margin-top:12px">`;
+
+    for (const player of sorted.slice(0, 6)) {
+      winnerHtml += `<div>${escapeHtml(player.name)}: ${player.score}</div>`;
+    }
+
+    winnerHtml += "</div>";
+
+    if (leaderboard.length > 0) {
+
+      winnerHtml +=
+        `<div style="font-size:22px;font-weight:700;margin-top:16px">Leaderboard (wins)</div>` +
+        `<div style="font-size:18px">`;
+
+      for (const entry of leaderboard.slice(0, 5)) {
+        winnerHtml += `<div>${escapeHtml(entry.name)}: ${entry.wins}</div>`;
+      }
+
+      winnerHtml += "</div>";
+    }
+
+    winnerHtml +=
+      `<div style="margin-top:18px;font-size:16px">Next match starting soon...</div>`;
+
+    uiWinner.innerHTML = winnerHtml;
+    uiWinner.style.display = "flex";
+  } else {
+    uiWinner.style.display = "none";
+  }
+}
+
+/* ---------- networking ---------- */
 
 function connect() {
   socket = new WebSocket(SERVER_URL);
@@ -162,13 +810,9 @@ function connect() {
     }
 
     if (message.type === "state_snapshot") {
-      players = {};
+      latestPlayers = message.players;
 
-      for (const player of message.players) {
-        players[player.id] = player;
-      }
-
-      checkScoreSounds();
+      checkScoreSounds(latestPlayers);
 
       activeEvents = message.active_events;
       checkForNewEvents();
@@ -182,8 +826,6 @@ function connect() {
         }
       }
 
-      shards = message.shards;
-      walls = message.walls || [];
       leaderboard = message.leaderboard || [];
       winner = message.winner;
       timeLeft = message.time_left_ms;
@@ -202,6 +844,16 @@ function connect() {
 
       previousLevel = level;
 
+      if (levelComplete && !previousLevelComplete) {
+        celebrate();
+      }
+
+      previousLevelComplete = levelComplete;
+
+      syncPlayers(message.players);
+      syncShards(message.shards || []);
+      syncWalls(message.walls || []);
+
       updateHud();
     }
 
@@ -217,6 +869,25 @@ function connect() {
     hud.textContent = "Disconnected. Reconnecting...";
     setTimeout(connect, 2000);
   };
+}
+
+function celebrate() {
+  const colors = [0x4ade80, 0xfacc15, 0x38bdf8, 0xf472b6, 0xc084fc];
+
+  for (let i = 0; i < 8; i += 1) {
+    const color = new THREE.Color(colors[i % colors.length]);
+
+    setTimeout(() => {
+      burst(
+        (Math.random() - 0.5) * WORLD_WIDTH * 0.8,
+        40,
+        (Math.random() - 0.5) * WORLD_HEIGHT * 0.8,
+        color,
+        24,
+        260
+      );
+    }, i * 120);
+  }
 }
 
 function checkForNewEvents() {
@@ -238,133 +909,9 @@ function checkForNewEvents() {
   previousEventIds = currentIds;
 }
 
-function sortedPlayers() {
-  return Object.values(players).sort((a, b) => b.score - a.score);
-}
-
-function drawScoreboard() {
-  const list = sortedPlayers().slice(0, 8);
-
-  if (list.length === 0) return;
-
-  const panelWidth = 190;
-  const rowHeight = 24;
-  const panelHeight = 30 + list.length * rowHeight;
-  const x = WORLD_WIDTH - panelWidth - 12;
-  const y = 12;
-
-  context.fillStyle = "rgba(0, 0, 0, 0.55)";
-  context.fillRect(x, y, panelWidth, panelHeight);
-
-  context.textAlign = "left";
-  context.font = "bold 14px sans-serif";
-  context.fillStyle = "white";
-  context.fillText(
-    `Players ${Object.keys(players).length}/${maxPlayers}`,
-    x + 10,
-    y + 20
-  );
-
-  context.font = "14px sans-serif";
-
-  list.forEach((player, index) => {
-    const rowY = y + 30 + index * rowHeight + 14;
-
-    context.fillStyle = player.color || "#38bdf8";
-    context.fillRect(x + 10, rowY - 11, 12, 12);
-
-    context.fillStyle = player.id === myPlayerId ? "#facc15" : "white";
-    context.fillText(player.name, x + 28, rowY);
-
-    context.textAlign = "right";
-    context.fillText(String(player.score), x + panelWidth - 10, rowY);
-    context.textAlign = "left";
-  });
-}
-
-function drawLevelBanner() {
-  context.textAlign = "left";
-  context.font = "bold 20px sans-serif";
-  context.fillStyle = "white";
-  context.fillText(
-    `Level ${level}/${levelCount}: ${levelName}`,
-    16,
-    30
-  );
-
-  context.font = "16px sans-serif";
-  context.fillStyle = "#facc15";
-  context.fillText(`Shards ${levelCollected}/${levelGoal}`, 16, 54);
-
-  if (levelComplete) {
-    context.fillStyle = "rgba(0, 0, 0, 0.6)";
-    context.fillRect(0, WORLD_HEIGHT / 2 - 50, WORLD_WIDTH, 100);
-
-    context.fillStyle = "#4ade80";
-    context.textAlign = "center";
-    context.font = "bold 48px sans-serif";
-    context.fillText(
-      "Level complete!",
-      WORLD_WIDTH / 2,
-      WORLD_HEIGHT / 2 + 16
-    );
-    context.textAlign = "left";
-  }
-}
-
-function showWinner() {
-  if (!winner) return;
-
-  context.fillStyle = "rgba(0, 0, 0, 0.75)";
-  context.fillRect(0, 0, canvas.width, canvas.height);
-
-  context.fillStyle = "white";
-  context.textAlign = "center";
-
-  let y = canvas.height / 2 - 90;
-
-  context.font = "bold 42px sans-serif";
-  context.fillText(`${winner} wins!`, canvas.width / 2, y);
-
-  context.font = "24px sans-serif";
-  y += 40;
-
-  for (const player of sortedPlayers().slice(0, 6)) {
-    context.fillText(
-      `${player.name}: ${player.score}`,
-      canvas.width / 2,
-      y
-    );
-    y += 30;
-  }
-
-  if (leaderboard.length > 0) {
-    y += 15;
-    context.font = "bold 24px sans-serif";
-    context.fillText("Leaderboard (wins)", canvas.width / 2, y);
-
-    context.font = "22px sans-serif";
-    y += 30;
-
-    for (const entry of leaderboard.slice(0, 5)) {
-      context.fillText(
-        `${entry.name}: ${entry.wins}`,
-        canvas.width / 2,
-        y
-      );
-      y += 28;
-    }
-  }
-
-  context.font = "20px sans-serif";
-  context.fillText(
-    "Next match starting soon...",
-    canvas.width / 2,
-    y + 20
-  );
-}
-
 function updateHud() {
+  renderUi();
+
   if (roomFull) return;
 
   const seconds = Math.ceil(timeLeft / 1000);
@@ -461,6 +1008,8 @@ function showVoteWinner(winnerId) {
   }, 3000);
 }
 
+/* ---------- controls ---------- */
+
 function startJoystick(event) {
   unlockAudio();
   joystickActive = true;
@@ -520,37 +1069,6 @@ function setupControls() {
   joystick.addEventListener("pointerup", stopJoystick);
   joystick.addEventListener("pointercancel", stopJoystick);
 
-  const buttons = document.querySelectorAll("button");
-
-  for (const button of buttons) {
-    const action = button.dataset.action;
-
-    if (!action) continue;
-
-    button.addEventListener("touchstart", (event) => {
-      event.preventDefault();
-
-      if (!heldActions.includes(action)) {
-        heldActions.push(action);
-      }
-    });
-
-    button.addEventListener("touchend", (event) => {
-      event.preventDefault();
-      heldActions = heldActions.filter((item) => item !== action);
-    });
-
-    button.addEventListener("mousedown", () => {
-      if (!heldActions.includes(action)) {
-        heldActions.push(action);
-      }
-    });
-
-    button.addEventListener("mouseup", () => {
-      heldActions = heldActions.filter((item) => item !== action);
-    });
-  }
-
   const keyMap = {
     ArrowLeft: "move_left",
     ArrowRight: "move_right",
@@ -599,75 +1117,98 @@ function sendInput() {
   }
 }
 
-function draw() {
-  canvas.width = window.innerWidth;
-  canvas.height = window.innerHeight * 0.7;
+/* ---------- render loop ---------- */
 
-  context.fillStyle = "#0b0b14";
-  context.fillRect(0, 0, canvas.width, canvas.height);
+let shake = 0;
+let lastFrame = performance.now();
+let frameCount = 0;
+let fpsTimer = 0;
+let qualityLowered = LOW_QUALITY;
 
-  const scale = Math.min(
-    canvas.width / WORLD_WIDTH,
-    canvas.height / WORLD_HEIGHT
-  );
-  const offsetX = (canvas.width - WORLD_WIDTH * scale) / 2;
-  const offsetY = (canvas.height - WORLD_HEIGHT * scale) / 2;
+function frame(now) {
+  requestAnimationFrame(frame);
 
-  context.save();
-  context.translate(offsetX, offsetY);
-  context.scale(scale, scale);
+  const delta = Math.min(0.1, (now - lastFrame) / 1000);
+  lastFrame = now;
+  const seconds = now / 1000;
+  const follow = 1 - Math.exp(-delta * 14);
 
-  context.fillStyle = "#181828";
-  context.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
+  frameCount += 1;
+  fpsTimer += delta;
 
-  for (const shard of shards) {
-    if (shard.collected) continue;
+  if (fpsTimer >= 2) {
+    const fps = frameCount / fpsTimer;
 
-    context.fillStyle = "#facc15";
-    context.beginPath();
-    context.arc(shard.x + 16, shard.y + 16, 10, 0, Math.PI * 2);
-    context.fill();
-  }
-
-  for (const wall of walls) {
-    context.fillStyle = wall.kind === "solid" ? "#64748b" : "#ef4444";
-    context.fillRect(wall.x, wall.y, wall.w, wall.h);
-  }
-
-  context.font = "14px sans-serif";
-  context.textAlign = "left";
-
-  for (const playerId in players) {
-    const player = players[playerId];
-    const isMe = player.id === myPlayerId;
-
-    context.fillStyle = player.shielded
-      ? "#a78bfa"
-      : player.color || "#38bdf8";
-
-    context.fillRect(player.x, player.y, 32, 32);
-
-    if (isMe) {
-      context.strokeStyle = "white";
-      context.lineWidth = 3;
-      context.strokeRect(player.x - 1, player.y - 1, 34, 34);
+    if (fps < 28 && !qualityLowered) {
+      qualityLowered = true;
+      pixelRatio = 1;
+      renderer.setPixelRatio(1);
+      resize();
     }
 
-    context.fillStyle = isMe ? "#facc15" : "white";
-    context.fillText(player.name || player.id, player.x, player.y - 8);
+    frameCount = 0;
+    fpsTimer = 0;
   }
 
-  drawLevelBanner();
-  drawScoreboard();
+  const speedBoost = activeEvents.some((event) => event.id === "speed_boost");
+  const reversed = activeEvents.some(
+    (event) => event.id === "reverse_controls"
+  );
 
-  context.restore();
+  scene.background.lerp(reversed ? BG_REVERSED : BG_NORMAL, 0.08);
 
-  showWinner();
+  for (const object of playerObjects.values()) {
+    const position = object.group.position;
+    const dx = object.targetX - position.x;
+    const dz = object.targetZ - position.z;
+    const moving = Math.abs(dx) + Math.abs(dz) > 1.5;
 
-  requestAnimationFrame(draw);
+    position.x += dx * follow;
+    position.z += dz * follow;
+
+    object.body.rotation.y += delta * (moving ? 3.2 : 0.8);
+    object.body.position.y =
+      18 + Math.sin(seconds * 3 + object.wobble) * 2;
+
+    if (object.ring.visible) {
+      object.ring.material.opacity = 0.6 + Math.sin(seconds * 5) * 0.25;
+    }
+
+    if (speedBoost && moving) {
+      emitParticle(position.x, 14, position.z, object.color, 30, 0.35);
+    }
+  }
+
+  for (const object of shardObjects.values()) {
+    object.crystal.rotation.y += delta * 2.5;
+    object.group.position.y =
+      20 + Math.sin(seconds * 2.5 + object.phase) * 4;
+  }
+
+  for (const object of wallObjects.values()) {
+    object.mesh.position.x += (object.targetX - object.mesh.position.x) * follow;
+    object.mesh.position.z += (object.targetZ - object.mesh.position.z) * follow;
+
+    if (!object.isSolid) {
+      object.material.emissiveIntensity = 0.7 + Math.sin(seconds * 6) * 0.3;
+    }
+  }
+
+  updateParticles(delta);
+
+  shake = Math.max(0, shake - delta * 2.5);
+
+  camera.position.set(
+    cameraBase.x + (Math.random() - 0.5) * shake * 14,
+    cameraBase.y + (Math.random() - 0.5) * shake * 14,
+    cameraBase.z
+  );
+  camera.lookAt(0, 0, 0);
+
+  renderer.render(scene, camera);
 }
 
 setupControls();
 connect();
-draw();
+requestAnimationFrame(frame);
 setInterval(sendInput, INPUT_INTERVAL_MS);

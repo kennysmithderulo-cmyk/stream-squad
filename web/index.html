@@ -1,15 +1,14 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Stream Squad</title>
   <link rel="stylesheet" href="style.css">
-</head>
   <style>
     body {
       margin: 0;
-      background: #101018;
+      background: #07070f;
       color: white;
       font-family: sans-serif;
       overflow: hidden;
@@ -20,7 +19,7 @@
       display: block;
       width: 100vw;
       height: 70vh;
-      background: #181828;
+      background: #07070f;
     }
 
     #hud {
@@ -48,17 +47,33 @@
       background: #4b4bff;
     }
   </style>
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+    }
+  }
+  </script>
 </head>
 <body>
   <canvas id="game"></canvas>
   <div id="hud">Connecting...</div>
 
   <div id="controls">
-   <div id="joystick">
-  <div id="joystick-base"></div>
-  <div id="joystick-handle"></div>
+    <div id="joystick">
+      <div id="joystick-base"></div>
+      <div id="joystick-handle"></div>
+    </div>
   </div>
 
-  <script src="client.js"></script>
+  <script>
+    setTimeout(function () {
+      if (!window.__squadLoaded) {
+        document.getElementById("hud").textContent =
+          "3D engine failed to load. Check your connection and refresh.";
+      }
+    }, 8000);
+  </script>
+  <script type="module" src="client.js"></script>
 </body>
 </html>
