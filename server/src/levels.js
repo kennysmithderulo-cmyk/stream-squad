@@ -105,6 +105,11 @@ function generateLevel(index) {
 
 export const TIME_SCALE = 1.5;
 
+const LONG_FROM_INDEX = 4;
+const LONG_START_MIN = 20;
+const LONG_STEP_MIN = 5;
+const LONG_MAX_MIN = 45;
+
 const scaled = new Map();
 
 export function getLevel(index) {
@@ -114,7 +119,10 @@ export function getLevel(index) {
       if (!generated.has(index)) generated.set(index, generateLevel(index));
       base = generated.get(index);
     }
-    scaled.set(index, { ...base, timeMs: Math.round(base.timeMs * TIME_SCALE) });
+    const timeMs = index >= LONG_FROM_INDEX
+      ? Math.min(LONG_MAX_MIN, LONG_START_MIN + (index - LONG_FROM_INDEX) * LONG_STEP_MIN) * 60000
+      : Math.round(base.timeMs * TIME_SCALE);
+    scaled.set(index, { ...base, timeMs });
   }
   return scaled.get(index);
 }
