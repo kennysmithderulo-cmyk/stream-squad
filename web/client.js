@@ -197,7 +197,18 @@ const floor = new THREE.Mesh(
   })
 );
 floor.rotation.x = -Math.PI / 2;
-floor.material = new THREE.MeshBasicMaterial({ color: 0x7ddfc3 });
+const floorCanvas = document.createElement("canvas");
+floorCanvas.width = floorCanvas.height = 512;
+const floorCtx = floorCanvas.getContext("2d");
+const floorGradient = floorCtx.createRadialGradient(256, 256, 20, 256, 256, 362);
+floorGradient.addColorStop(0, "#9af2da");
+floorGradient.addColorStop(0.6, "#7ddfc3");
+floorGradient.addColorStop(1, "#4fb59c");
+floorCtx.fillStyle = floorGradient;
+floorCtx.fillRect(0, 0, 512, 512);
+const floorTexture = new THREE.CanvasTexture(floorCanvas);
+floorTexture.colorSpace = THREE.SRGBColorSpace;
+floor.material = new THREE.MeshBasicMaterial({ map: floorTexture });
 scene.add(floor);
 
 const grid = new THREE.GridHelper(WORLD_WIDTH, 32, 0x2f8f78, 0x4fb59c);
@@ -469,7 +480,20 @@ function createPlayerObject(player) {
   label.position.y = 60;
   label.renderOrder = 10;
 
-  group.add(body, shield, shadow, ring, label);
+  const aura = new THREE.Sprite(
+    new THREE.SpriteMaterial({
+      map: glowTexture,
+      color,
+      transparent: true,
+      opacity: 0.4,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending
+    })
+  );
+  aura.scale.set(90, 90, 1);
+  aura.position.y = 26;
+
+  group.add(body, shield, shadow, ring, label, aura);
   scene.add(group);
 
   const object = {
@@ -728,7 +752,7 @@ function renderUi() {
     : 0;
 
   uiLevel.innerHTML =
-    `<div style="font-weight:700;font-size:18px">Level ${level}/${levelCount}: ${escapeHtml(levelName)}</div>` +
+    `<div style="font-weight:700;font-size:18px">Level ${level}: ${escapeHtml(levelName)}</div>` +
     `<div style="margin-top:6px;width:170px;height:8px;background:rgba(255,255,255,0.18);border-radius:4px">` +
     `<div style="width:${percent}%;height:100%;background:#facc15;border-radius:4px"></div></div>` +
     `<div style="font-size:13px;margin-top:3px;color:#facc15">Shards ${levelCollected}/${levelGoal}</div>`;
@@ -925,7 +949,7 @@ function updateHud() {
     .join(", ");
 
   hud.textContent =
-    `Level ${level}/${levelCount} | Time: ${seconds}s | ` +
+    `Level ${level} | Time: ${seconds}s | ` +
     `Events: ${eventNames || "None"}`;
 
   updateVotePanel();
@@ -1300,4 +1324,13 @@ function updateVotePanel() {
       button.textContent = text;
     }
   });
+}
+
+
+{
+  const vignette = document.createElement("div");
+  vignette.style.cssText =
+    "position:fixed;inset:0;pointer-events:none;z-index:1;" +
+    "background:radial-gradient(ellipse at center,rgba(0,0,0,0) 55%,rgba(10,10,30,0.45) 100%);";
+  document.body.appendChild(vignette);
 }

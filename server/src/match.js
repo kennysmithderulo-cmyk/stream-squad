@@ -1,5 +1,5 @@
 import { resolveVote } from "./votes.js";
-import { LEVELS } from "./levels.js";
+import { LEVELS, getLevel } from "./levels.js";
 
 const TICK_RATE = 20;
 const PLAYER_SIZE = 32;
@@ -59,7 +59,7 @@ export class Match {
   }
 
   get level() {
-    return LEVELS[this.levelIndex];
+    return getLevel(this.levelIndex);
   }
 
   isFull() {
@@ -121,7 +121,7 @@ export class Match {
     }
 
     console.log(
-      `[match] level ${levelIndex + 1}/${LEVELS.length}: ${this.level.name}` +
+      `[match] level ${levelIndex + 1}: ${this.level.name}` +
         ` (${this.players.size} players, goal ${this.levelGoal})`
     );
   }
@@ -492,11 +492,6 @@ export class Match {
   finishLevel() {
     if (this.intermissionUntil || this.phase !== "playing") return;
 
-    if (this.levelIndex >= LEVELS.length - 1) {
-      this.endMatch();
-      return;
-    }
-
     this.frozenAt = Date.now();
     this.intermissionUntil = Date.now() + INTERMISSION_MS;
   }
@@ -544,7 +539,7 @@ export class Match {
       tick: this.tick,
       phase: this.phase,
       level: this.levelIndex + 1,
-      level_count: LEVELS.length,
+      level_count: 0,
       level_name: this.level.name,
       level_goal: this.levelGoal,
       level_collected: Math.min(this.levelCollected, this.levelGoal),

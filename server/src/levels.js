@@ -58,3 +58,53 @@ export const LEVELS = [
     ]
   }
 ];
+
+
+const generated = new Map();
+
+function rng(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function generateLevel(index) {
+  const n = index - LEVELS.length + 1;
+  const rand = rng(index * 7919 + 13);
+  const target = Math.min(5 + n * 2, 18);
+  const walls = [];
+  let tries = 0;
+
+  while (walls.length < target && tries < 200) {
+    tries += 1;
+    const w = 40 + Math.floor(rand() * 50);
+    const h = 40 + Math.floor(rand() * 90);
+    const x = 420 + Math.floor(rand() * (1130 - 420 - w));
+    const y = 30 + Math.floor(rand() * (650 - 30 - h));
+    const clear = walls.every(
+      (o) => x > o.x + o.w + 70 || x + w + 70 < o.x ||
+             y > o.y + o.h + 70 || y + h + 70 < o.y
+    );
+    if (clear) walls.push({ x, y, w, h });
+  }
+
+  return {
+    name: `Endless ${index + 1}`,
+    shardGoal: Math.min(14 + n, 34),
+    timeMs: Math.max(40000, 70000 - n * 2000),
+    speed: Math.min(1.15 + n * 0.02, 1.4),
+    hazards: true,
+    walls
+  };
+}
+
+export function getLevel(index) {
+  if (index < LEVELS.length) return LEVELS[index];
+  if (!generated.has(index)) generated.set(index, generateLevel(index));
+  return generated.get(index);
+}

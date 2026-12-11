@@ -145,7 +145,7 @@
         .map((pl) => `<div class="row"><span>${esc(pl.name)}</span><span>${pl.score}</span></div>`)
         .join("");
       hudEl.innerHTML =
-        `<div class="lvl">Level ${message.level || 1}/${message.level_count || 1}: ${esc(message.level_name || "")}</div>` +
+        `<div class="lvl">Level ${message.level || 1}: ${esc(message.level_name || "")}</div>` +
         `<div class="goal">Shards ${got}/${goal}</div>` +
         `<div class="prog"><div style="width:${pct}%"></div></div>` + rows;
       hudEl.style.display = "block";
